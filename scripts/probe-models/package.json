@@ -1,0 +1,16 @@
+{
+  "name": "prepare-probe-models",
+  "private": true,
+  "type": "module",
+  "description": "One-off asset pipeline for public/models/probes (not used at runtime or in CI).",
+  "scripts": {
+    "prepare": "node prepare.mjs"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "meshoptimizer": "^1.3.0",
+    "sharp": "^0.35.6"
+  }
+}

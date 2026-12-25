@@ -1,0 +1,171 @@
+import { create } from 'zustand';
+import { CATEGORY_ORDER } from '../lib/catalogMeta';
+import type { FrameKind, PresetKind, ScaleMode, SortMode } from '../lib/scene';
+import type { MissionCategory } from '../lib/schema';
+
+export type ViewMode = '2d' | '3d';
+export type CategoryFilter = MissionCategory | 'all';
+
+export interface InspectRequest {
+  id: string;
+  nonce: number;
+}
+
+export interface AppState {
+  view: ViewMode;
+  frame: FrameKind;
+  preset: PresetKind;
+  scaleMode: ScaleMode;
+  selectedId: string | null;
+  hoverId: string | null;
+  category: CategoryFilter;
+  query: string;
+  sort: SortMode;
+  showAllTracks: boolean;
+  time: number;
+  isLive: boolean;
+  playing: boolean;
+  /** simulated days per real second while playing */
+  playSpeed: number;
+  showLabels: boolean;
+  followSelected: boolean;
+  aboutOpen: boolean;
+  listOpen: boolean;
+  /** Transient request from the detail panel to enter (or leave) the 3D model close-up. */
+  inspectRequest: InspectRequest | null;
+  /** True while Solar3D is showing a model close-up; lets the mobile sheet step aside. */
+  inspecting: boolean;
+
+  setView: (view: ViewMode) => void;
+  setFrame: (frame: FrameKind) => void;
+  setPreset: (preset: PresetKind) => void;
+  setScaleMode: (mode: ScaleMode) => void;
+  selectMission: (id: string | null) => void;
+  hoverMission: (id: string | null) => void;
+  setCategory: (category: CategoryFilter) => void;
+  setQuery: (query: string) => void;
+  setSort: (sort: SortMode) => void;
+  setShowAllTracks: (show: boolean) => void;
+  setTimeFromUser: (ms: number) => void;
+  goLive: () => void;
+  togglePlay: () => void;
+  setPlaying: (playing: boolean) => void;
+  setPlaySpeed: (speed: number) => void;
+  setShowLabels: (show: boolean) => void;
+  setFollowSelected: (follow: boolean) => void;
+  setAboutOpen: (open: boolean) => void;
+  setListOpen: (open: boolean) => void;
+  requestInspect: (id: string) => void;
+  clearInspectRequest: () => void;
+  setInspecting: (inspecting: boolean) => void;
+}
+
+const CATEGORY_SET = new Set<string>(['all', ...CATEGORY_ORDER]);
+
+function readInitialState(): Pick<
+  AppState,
+  | 'view'
+  | 'frame'
+  | 'preset'
+  | 'scaleMode'
+  | 'selectedId'
+  | 'hoverId'
+  | 'category'
+  | 'query'
+  | 'sort'
+  | 'showAllTracks'
+  | 'time'
+  | 'isLive'
+  | 'playing'
+  | 'playSpeed'
+  | 'showLabels'
+  | 'followSelected'
+  | 'aboutOpen'
+  | 'listOpen'
+> {
+  const now = Date.now();
+  const initial = {
+    view: '2d' as ViewMode,
+    frame: 'solar' as FrameKind,
+    preset: 'full' as PresetKind,
+    scaleMode: 'compressed' as ScaleMode,
+    selectedId: null as string | null,
+    hoverId: null as string | null,
+    category: 'all' as CategoryFilter,
+    query: '',
+    sort: 'distance' as SortMode,
+    showAllTracks: false,
+    time: now,
+    isLive: true,
+    playing: false,
+    playSpeed: 1,
+    showLabels: true,
+    followSelected: false,
+    aboutOpen: false,
+    listOpen: false,
+  };
+  if (typeof window === 'undefined') return initial;
+  const sp = new URLSearchParams(window.location.search);
+  const view = sp.get('view');
+  if (view === '2d' || view === '3d') initial.view = view;
+  const frame = sp.get('frame');
+  if (frame === 'solar' || frame === 'earthMoon') initial.frame = frame;
+  const preset = sp.get('preset');
+  if (preset === 'inner' || preset === 'full') initial.preset = preset;
+  const scale = sp.get('scale');
+  if (scale === 'compressed' || scale === 'true') initial.scaleMode = scale;
+  const sel = sp.get('sel');
+  if (sel) initial.selectedId = sel;
+  const cat = sp.get('cat');
+  if (cat && CATEGORY_SET.has(cat)) initial.category = cat as CategoryFilter;
+  const q = sp.get('q');
+  if (q) initial.query = q.slice(0, 80);
+  const sort = sp.get('sort');
+  if (sort === 'distance' || sort === 'name' || sort === 'launch') initial.sort = sort;
+  if (sp.get('tracks') === '1') initial.showAllTracks = true;
+  const tRaw = sp.get('t');
+  if (tRaw) {
+    const t = Number(tRaw);
+    if (Number.isFinite(t)) {
+      initial.time = t;
+      initial.isLive = false;
+    }
+  }
+  return initial;
+}
+
+export const useAppStore = create<AppState>((set) => ({
+  ...readInitialState(),
+  inspectRequest: null,
+  inspecting: false,
+
+  setView: (view) =>
+    set(view === '2d' ? { view, inspecting: false, inspectRequest: null } : { view }),
+  setFrame: (frame) => set({ frame }),
+  setPreset: (preset) => set({ preset, frame: 'solar' }),
+  setScaleMode: (scaleMode) => set({ scaleMode }),
+  selectMission: (selectedId) => set({ selectedId, listOpen: false, inspectRequest: null }),
+  hoverMission: (hoverId) => set({ hoverId }),
+  setCategory: (category) => set({ category }),
+  setQuery: (query) => set({ query }),
+  setSort: (sort) => set({ sort }),
+  setShowAllTracks: (showAllTracks) => set({ showAllTracks }),
+  setTimeFromUser: (time) => set({ time, isLive: false, playing: false }),
+  goLive: () => set({ time: Date.now(), isLive: true, playing: false }),
+  togglePlay: () =>
+    set((s) => {
+      if (s.playing) return { playing: false };
+      if (s.isLive) return { isLive: false, playing: true };
+      return { playing: true };
+    }),
+  setPlaying: (playing) => set({ playing }),
+  setPlaySpeed: (playSpeed) => set({ playSpeed }),
+  setShowLabels: (showLabels) => set({ showLabels }),
+  setFollowSelected: (followSelected) => set({ followSelected }),
+  setAboutOpen: (aboutOpen) => set({ aboutOpen }),
+  setListOpen: (listOpen) => set({ listOpen }),
+  requestInspect: (id) =>
+    set((s) => ({ inspectRequest: { id, nonce: (s.inspectRequest?.nonce ?? 0) + 1 } })),
+  clearInspectRequest: () => set({ inspectRequest: null }),
+  setInspecting: (inspecting) => set({ inspecting }),
+}));

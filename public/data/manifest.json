@@ -1,0 +1,1508 @@
+{
+  "version": 2,
+  "updatedAt": "2026-12-24T20:00:00.000Z",
+  "statusChecked": "2026-12-25",
+  "window": {
+    "start": 1796925600000,
+    "end": 1800748800000,
+    "stepMs": 21600000,
+    "pastDays": 14,
+    "futureDays": 30
+  },
+  "frame": {
+    "name": "日心黄道坐标系 J2000（Heliocentric Ecliptic J2000）",
+    "distanceUnit": "AU",
+    "timeScaleNote": "时刻按 UTC 标注；Horizons 原始时标为 TDB，分钟级差异不影响展示。"
+  },
+  "attribution": {
+    "data": "NASA/JPL-Caltech · Horizons System",
+    "text": "探测器、太阳、行星与月球的位置来自 NASA/JPL-Caltech 的 JPL Horizons System（ssd.jpl.nasa.gov/horizons）。行星参考轨道依据公开的 J2000 平均轨道根数绘制；历史轨迹为公开星历的抽样。",
+    "disclaimer": "本站展示的是基于公开星历的推算位置，并非实时遥测；未来 30 天的位置是预测值。天体和探测器符号都经过放大；压缩视图只改变画面比例，所有距离读数始终为真实值。"
+  },
+  "bodies": [
+    {
+      "id": "sun",
+      "nameZh": "太阳",
+      "nameEn": "Sun",
+      "kind": "star",
+      "color": "#ffb454",
+      "markerSize": 1.55
+    },
+    {
+      "id": "mercury",
+      "nameZh": "水星",
+      "nameEn": "Mercury",
+      "kind": "planet",
+      "color": "#b3aca2",
+      "markerSize": 0.72,
+      "orbit": {
+        "a": 0.38709893,
+        "e": 0.20563069,
+        "i": 7.00487,
+        "om": 48.33167,
+        "wbar": 77.45645
+      }
+    },
+    {
+      "id": "venus",
+      "nameZh": "金星",
+      "nameEn": "Venus",
+      "kind": "planet",
+      "color": "#e8c98a",
+      "markerSize": 0.86,
+      "orbit": {
+        "a": 0.72333199,
+        "e": 0.00677323,
+        "i": 3.39471,
+        "om": 76.68069,
+        "wbar": 131.53298
+      }
+    },
+    {
+      "id": "earth",
+      "nameZh": "地球",
+      "nameEn": "Earth",
+      "kind": "planet",
+      "color": "#6fb6ff",
+      "markerSize": 1,
+      "orbit": {
+        "a": 1.00000011,
+        "e": 0.01671022,
+        "i": 0.00005,
+        "om": -11.26064,
+        "wbar": 102.94719
+      }
+    },
+    {
+      "id": "moon",
+      "nameZh": "月球",
+      "nameEn": "Moon",
+      "kind": "moon",
+      "color": "#cfd6df",
+      "markerSize": 0.55
+    },
+    {
+      "id": "mars",
+      "nameZh": "火星",
+      "nameEn": "Mars",
+      "kind": "planet",
+      "color": "#ff8a6a",
+      "markerSize": 0.82,
+      "orbit": {
+        "a": 1.52366231,
+        "e": 0.09341233,
+        "i": 1.85061,
+        "om": 49.57854,
+        "wbar": 336.04084
+      }
+    },
+    {
+      "id": "jupiter",
+      "nameZh": "木星",
+      "nameEn": "Jupiter",
+      "kind": "planet",
+      "color": "#d9b48a",
+      "markerSize": 1.05,
+      "orbit": {
+        "a": 5.20336301,
+        "e": 0.04839266,
+        "i": 1.3053,
+        "om": 100.55615,
+        "wbar": 14.75385
+      }
+    },
+    {
+      "id": "saturn",
+      "nameZh": "土星",
+      "nameEn": "Saturn",
+      "kind": "planet",
+      "color": "#e4cf9a",
+      "markerSize": 0.98,
+      "orbit": {
+        "a": 9.53707032,
+        "e": 0.0541506,
+        "i": 2.48446,
+        "om": 113.71504,
+        "wbar": 92.43194
+      }
+    },
+    {
+      "id": "uranus",
+      "nameZh": "天王星",
+      "nameEn": "Uranus",
+      "kind": "planet",
+      "color": "#9fd8de",
+      "markerSize": 0.86,
+      "orbit": {
+        "a": 19.19126393,
+        "e": 0.04716771,
+        "i": 0.76986,
+        "om": 74.22988,
+        "wbar": 170.96424
+      }
+    },
+    {
+      "id": "neptune",
+      "nameZh": "海王星",
+      "nameEn": "Neptune",
+      "kind": "planet",
+      "color": "#7c9cf5",
+      "markerSize": 0.86,
+      "orbit": {
+        "a": 30.06896348,
+        "e": 0.00858587,
+        "i": 1.76917,
+        "om": 131.72169,
+        "wbar": 44.97135
+      }
+    },
+    {
+      "id": "pluto",
+      "nameZh": "冥王星",
+      "nameEn": "Pluto",
+      "kind": "dwarf",
+      "color": "#bfb7ad",
+      "markerSize": 0.62,
+      "orbit": {
+        "a": 39.48168677,
+        "e": 0.24880766,
+        "i": 17.14175,
+        "om": 110.30347,
+        "wbar": 224.06676
+      }
+    }
+  ],
+  "missions": [
+    {
+      "id": "voyager-1",
+      "nameZh": "旅行者1号",
+      "nameEn": "Voyager 1",
+      "labelZh": "旅行者1号",
+      "agency": "NASA / JPL",
+      "category": "interstellar",
+      "targetZh": "星际空间",
+      "phaseZh": "在星际空间中飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "1977-09-05",
+      "summary": "1977 年发射，先后飞掠木星与土星；2012 年成为第一个进入星际空间的人造物体。它也是目前距地球最远的人造探测器，至今仍在与地球通信。",
+      "orbitMode": "horizons",
+      "command": "-31",
+      "milestones": [
+        {
+          "date": "1977-09-05",
+          "title": "发射"
+        },
+        {
+          "date": "1979-03-05",
+          "title": "飞掠木星"
+        },
+        {
+          "date": "1980-11-12",
+          "title": "飞掠土星"
+        },
+        {
+          "date": "2012-08-25",
+          "title": "进入星际空间"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Voyager",
+          "url": "https://science.nasa.gov/mission/voyager/"
+        }
+      ]
+    },
+    {
+      "id": "voyager-2",
+      "nameZh": "旅行者2号",
+      "nameEn": "Voyager 2",
+      "labelZh": "旅行者2号",
+      "agency": "NASA / JPL",
+      "category": "interstellar",
+      "targetZh": "星际空间",
+      "phaseZh": "在星际空间中飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "1977-08-20",
+      "summary": "1977 年发射，是唯一造访过天王星和海王星的探测器；2018 年进入星际空间，目前仍在向地球发回数据。",
+      "orbitMode": "horizons",
+      "command": "-32",
+      "milestones": [
+        {
+          "date": "1977-08-20",
+          "title": "发射"
+        },
+        {
+          "date": "1986-01-24",
+          "title": "飞掠天王星"
+        },
+        {
+          "date": "1989-08-25",
+          "title": "飞掠海王星"
+        },
+        {
+          "date": "2018-11-05",
+          "title": "进入星际空间"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Voyager",
+          "url": "https://science.nasa.gov/mission/voyager/"
+        }
+      ]
+    },
+    {
+      "id": "new-horizons",
+      "nameZh": "新视野号",
+      "nameEn": "New Horizons",
+      "labelZh": "新视野号",
+      "agency": "NASA / JPL · SwRI",
+      "category": "outer",
+      "targetZh": "柯伊伯带",
+      "phaseZh": "向柯伊伯带深处飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2006-01-19",
+      "summary": "2006 年发射，2015 年首次近距离飞掠冥王星，2019 年飞掠柯伊伯带天体 Arrokoth。如今它仍在柯伊伯带深处向外飞行。",
+      "orbitMode": "horizons",
+      "command": "-98",
+      "milestones": [
+        {
+          "date": "2006-01-19",
+          "title": "发射"
+        },
+        {
+          "date": "2015-07-14",
+          "title": "飞掠冥王星"
+        },
+        {
+          "date": "2019-01-01",
+          "title": "飞掠 Arrokoth"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · New Horizons",
+          "url": "https://science.nasa.gov/mission/new-horizons/"
+        }
+      ]
+    },
+    {
+      "id": "juno",
+      "nameZh": "朱诺号",
+      "nameEn": "Juno",
+      "labelZh": "朱诺号",
+      "agency": "NASA / JPL",
+      "category": "outer",
+      "targetZh": "木星",
+      "phaseZh": "环绕木星飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2011-08-05",
+      "summary": "2011 年发射，2016 年进入木星轨道。它沿着大椭圆轨道反复穿行于木星两极之间，研究木星的内部结构、磁场与极区风暴。",
+      "orbitMode": "horizons",
+      "command": "-61",
+      "milestones": [
+        {
+          "date": "2011-08-05",
+          "title": "发射"
+        },
+        {
+          "date": "2016-07-04",
+          "title": "进入环木星轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Juno",
+          "url": "https://science.nasa.gov/mission/juno/"
+        }
+      ]
+    },
+    {
+      "id": "europa-clipper",
+      "nameZh": "欧罗巴快船",
+      "nameEn": "Europa Clipper",
+      "labelZh": "欧罗巴快船",
+      "agency": "NASA / JPL",
+      "category": "outer",
+      "targetZh": "木星与木卫二",
+      "phaseZh": "飞往木星",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2024-10-14",
+      "summary": "2024 年发射，飞往木星系统，计划对木卫二进行数十次近距离飞掠，评估这颗冰壳下藏着海洋的卫星是否具备宜居条件；预计 2030 年抵达。",
+      "orbitMode": "horizons",
+      "command": "-159",
+      "milestones": [
+        {
+          "date": "2024-10-14",
+          "title": "发射"
+        },
+        {
+          "date": "2025-03-01",
+          "title": "飞掠火星借力"
+        },
+        {
+          "date": "2026-12-03",
+          "title": "飞掠地球借力"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Europa Clipper",
+          "url": "https://science.nasa.gov/mission/europa-clipper/"
+        },
+        {
+          "label": "NASA · Earth Flyby",
+          "url": "https://science.nasa.gov/mission/europa-clipper/earth-flyby/"
+        }
+      ]
+    },
+    {
+      "id": "juice",
+      "nameZh": "JUICE · 木星冰月探测器",
+      "nameEn": "Jupiter Icy Moons Explorer",
+      "labelZh": "JUICE",
+      "agency": "ESA",
+      "category": "outer",
+      "targetZh": "木星与伽利略卫星",
+      "phaseZh": "飞往木星",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2023-04-14",
+      "summary": "ESA 的木星冰月探测器，2023 年发射，正用 8 年时间飞往木星，重点研究木卫三、木卫四和木卫二；预计 2031 年抵达。",
+      "orbitMode": "horizons",
+      "command": "-28",
+      "milestones": [
+        {
+          "date": "2023-04-14",
+          "title": "发射"
+        },
+        {
+          "date": "2024-08",
+          "title": "地月飞掠借力"
+        },
+        {
+          "date": "2025-08",
+          "title": "金星飞掠借力"
+        },
+        {
+          "date": "2026-09",
+          "title": "地球飞掠借力"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Juice",
+          "url": "https://science.nasa.gov/mission/juice/"
+        },
+        {
+          "label": "ESA · Juice",
+          "url": "https://www.esa.int/Science_Exploration/Space_Science/Juice"
+        }
+      ]
+    },
+    {
+      "id": "lucy",
+      "nameZh": "露西号",
+      "nameEn": "Lucy",
+      "labelZh": "露西号",
+      "agency": "NASA / SwRI",
+      "category": "small",
+      "targetZh": "木星特洛伊小行星群",
+      "phaseZh": "飞往木星特洛伊小行星群",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2021-10-16",
+      "summary": "2021 年发射，正在飞往木星特洛伊小行星群。它将陆续飞掠多颗从未被近距离探测过的小行星，研究这些记录着太阳系早期历史的“化石”。",
+      "orbitMode": "horizons",
+      "command": "-49",
+      "milestones": [
+        {
+          "date": "2021-10-16",
+          "title": "发射"
+        },
+        {
+          "date": "2023-11-01",
+          "title": "飞掠小行星 Dinkinesh"
+        },
+        {
+          "date": "2025-04-20",
+          "title": "飞掠小行星 Donaldjohanson"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Lucy",
+          "url": "https://science.nasa.gov/mission/lucy/"
+        }
+      ]
+    },
+    {
+      "id": "psyche",
+      "nameZh": "普赛克号",
+      "nameEn": "Psyche",
+      "labelZh": "普赛克号",
+      "agency": "NASA / JPL · ASU",
+      "category": "small",
+      "targetZh": "金属小行星 16 Psyche（灵神星）",
+      "phaseZh": "飞往金属小行星 16 Psyche",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2023-10-13",
+      "summary": "2023 年发射，飞往富含金属的小行星 16 Psyche（灵神星），研究它是否是一颗早期行星裸露的金属核心。 2026 年 5 月借火星引力加速，预计 2029 年抵达。",
+      "orbitMode": "horizons",
+      "command": "-255",
+      "milestones": [
+        {
+          "date": "2023-10-13",
+          "title": "发射"
+        },
+        {
+          "date": "2026-05-15",
+          "title": "飞掠火星借力"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Psyche",
+          "url": "https://science.nasa.gov/mission/psyche/"
+        }
+      ]
+    },
+    {
+      "id": "osiris-apex",
+      "nameZh": "OSIRIS-APEX",
+      "nameEn": "OSIRIS-APEX (OSIRIS-REx)",
+      "labelZh": "OSIRIS-APEX",
+      "agency": "NASA / UArizona",
+      "category": "small",
+      "targetZh": "小行星阿波菲斯 (Apophis)",
+      "phaseZh": "飞往小行星阿波菲斯",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2016-09-08",
+      "summary": "原 OSIRIS-REx 任务在 2023 年把贝努样本送回地球后转入延寿阶段，并更名 OSIRIS-APEX。它正飞往小行星阿波菲斯，计划 2029 年抵达并近距离观测。",
+      "orbitMode": "horizons",
+      "command": "-64",
+      "milestones": [
+        {
+          "date": "2016-09-08",
+          "title": "发射"
+        },
+        {
+          "date": "2020-10-20",
+          "title": "在小行星贝努采样",
+          "detail": "Touch-And-Go 采样成功"
+        },
+        {
+          "date": "2023-09-24",
+          "title": "样本舱返回地球，转入延寿任务"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · OSIRIS-APEX",
+          "url": "https://science.nasa.gov/mission/osiris-apex/"
+        }
+      ]
+    },
+    {
+      "id": "hera",
+      "nameZh": "赫拉号",
+      "nameEn": "Hera",
+      "labelZh": "赫拉号",
+      "agency": "ESA",
+      "category": "small",
+      "targetZh": "双小行星系统 Didymos",
+      "phaseZh": "飞往双小行星系统 Didymos",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2024-10-07",
+      "summary": "ESA 的行星防御任务，2024 年发射，正飞往双小行星系统 Didymos，实地勘测 DART 撞击后留下的痕迹，为未来的小行星防御提供依据。",
+      "orbitMode": "horizons",
+      "command": "-91",
+      "milestones": [
+        {
+          "date": "2024-10-07",
+          "title": "发射"
+        },
+        {
+          "date": "2025-03",
+          "title": "飞掠火星借力"
+        }
+      ],
+      "sources": [
+        {
+          "label": "ESA · Hera",
+          "url": "https://www.esa.int/Space_Safety/Hera/Hera"
+        }
+      ]
+    },
+    {
+      "id": "hayabusa2",
+      "nameZh": "隼鸟2号",
+      "nameEn": "Hayabusa2",
+      "labelZh": "隼鸟2号",
+      "agency": "JAXA",
+      "category": "small",
+      "targetZh": "小行星 1998 KY26（延寿目标）",
+      "phaseZh": "延寿飞行中，飞向小行星 1998 KY26",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2014-12-03",
+      "summary": "JAXA 的小行星采样返回探测器，2020 年把龙宫样本送回地球后进入延寿任务。它已于 2026 年飞掠小行星 Torifune（2001 CC21），计划 2031 年抵达 1998 KY26。",
+      "orbitMode": "horizons",
+      "command": "-37",
+      "milestones": [
+        {
+          "date": "2014-12-03",
+          "title": "发射"
+        },
+        {
+          "date": "2018-06",
+          "title": "抵达小行星龙宫"
+        },
+        {
+          "date": "2020-12",
+          "title": "样本舱返回地球"
+        },
+        {
+          "date": "2026-07",
+          "title": "飞掠小行星 Torifune（2001 CC21）"
+        }
+      ],
+      "sources": [
+        {
+          "label": "JAXA · Hayabusa2",
+          "url": "https://www.hayabusa2.jaxa.jp/en/"
+        },
+        {
+          "label": "NASA Science · Hayabusa2",
+          "url": "https://science.nasa.gov/mission/hayabusa-2/"
+        }
+      ]
+    },
+    {
+      "id": "lro",
+      "nameZh": "月球勘测轨道飞行器",
+      "nameEn": "Lunar Reconnaissance Orbiter",
+      "labelZh": "LRO",
+      "agency": "NASA / GSFC",
+      "category": "moon",
+      "targetZh": "月球",
+      "phaseZh": "环绕月球飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2009-06-18",
+      "summary": "2009 年发射，是 NASA 在月球轨道上工作时间最长的探测器之一。它持续拍摄月面高分辨率影像，为 Artemis 等登月任务寻找着陆点与潜在资源。",
+      "orbitMode": "horizons",
+      "command": "-85",
+      "milestones": [
+        {
+          "date": "2009-06-18",
+          "title": "发射"
+        },
+        {
+          "date": "2009-06-23",
+          "title": "进入环月轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · LRO",
+          "url": "https://science.nasa.gov/mission/lro/"
+        }
+      ],
+      "historyStep": "2d"
+    },
+    {
+      "id": "danuri",
+      "nameZh": "Danuri（韩国月球轨道器）",
+      "nameEn": "Danuri (KPLO)",
+      "labelZh": "Danuri",
+      "agency": "KARI（韩国航空宇宙研究院）",
+      "category": "moon",
+      "targetZh": "月球",
+      "phaseZh": "环绕月球飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2022-08-05",
+      "summary": "韩国首个月球轨道探测器（Korea Pathfinder Lunar Orbiter），2022 年发射，正在环月轨道上开展科学观测与深空通信技术验证。",
+      "orbitMode": "horizons",
+      "command": "-155",
+      "milestones": [
+        {
+          "date": "2022-08",
+          "title": "发射"
+        },
+        {
+          "date": "2022-12",
+          "title": "进入环月轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "KARI（韩国航空宇宙研究院）",
+          "url": "https://www.kari.re.kr/eng/"
+        },
+        {
+          "label": "NASA · Moon Missions",
+          "url": "https://science.nasa.gov/moon/missions/"
+        }
+      ],
+      "historyStep": "1d"
+    },
+    {
+      "id": "mro",
+      "nameZh": "火星勘测轨道飞行器",
+      "nameEn": "Mars Reconnaissance Orbiter",
+      "labelZh": "MRO",
+      "agency": "NASA / JPL",
+      "category": "mars",
+      "targetZh": "火星",
+      "phaseZh": "环绕火星飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2005-08-12",
+      "summary": "2005 年发射，2006 年进入火星轨道。它搭载高分辨率相机等设备，既是火星表面详查的主力，也为其他火星着陆器提供通信中继。",
+      "orbitMode": "horizons",
+      "command": "-74",
+      "milestones": [
+        {
+          "date": "2005-08-12",
+          "title": "发射"
+        },
+        {
+          "date": "2006-03-10",
+          "title": "进入环火星轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · MRO",
+          "url": "https://science.nasa.gov/mission/mars-reconnaissance-orbiter/"
+        }
+      ]
+    },
+    {
+      "id": "mars-express",
+      "nameZh": "火星快车",
+      "nameEn": "Mars Express",
+      "labelZh": "火星快车",
+      "agency": "ESA",
+      "category": "mars",
+      "targetZh": "火星",
+      "phaseZh": "环绕火星飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2003-06-02",
+      "summary": "ESA 的首个火星探测器，2003 年发射并进入火星轨道，先后发现了火星极光等现象，至今仍在开展观测。",
+      "orbitMode": "horizons",
+      "command": "-41",
+      "milestones": [
+        {
+          "date": "2003-06-02",
+          "title": "发射"
+        },
+        {
+          "date": "2003-12-25",
+          "title": "进入环火星轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Mars Express",
+          "url": "https://science.nasa.gov/mission/mars-express/"
+        }
+      ]
+    },
+    {
+      "id": "tgo",
+      "nameZh": "ExoMars 痕量气体轨道器",
+      "nameEn": "ExoMars Trace Gas Orbiter",
+      "labelZh": "ExoMars TGO",
+      "agency": "ESA / Roscosmos",
+      "category": "mars",
+      "targetZh": "火星",
+      "phaseZh": "环绕火星飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2016-03-14",
+      "summary": "ExoMars 计划的痕量气体轨道器，2016 年抵达火星，专门探测火星大气中的微量气体，并继续为火星表面任务提供数据中继。",
+      "orbitMode": "horizons",
+      "command": "-143",
+      "milestones": [
+        {
+          "date": "2016-03-14",
+          "title": "发射"
+        },
+        {
+          "date": "2016-10-19",
+          "title": "进入环火星轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · ExoMars Program",
+          "url": "https://science.nasa.gov/mission/tgo/"
+        }
+      ]
+    },
+    {
+      "id": "emm",
+      "nameZh": "希望号",
+      "nameEn": "Emirates Mars Mission (Hope)",
+      "labelZh": "希望号",
+      "agency": "阿联酋航天局 / MBRSC",
+      "category": "mars",
+      "targetZh": "火星",
+      "phaseZh": "环绕火星飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2020-07-19",
+      "summary": "阿联酋的“希望号”火星探测器，2020 年发射、2021 年抵达火星，从大椭圆轨道上研究火星全球大气与气候。",
+      "orbitMode": "horizons",
+      "command": "-62",
+      "milestones": [
+        {
+          "date": "2020-07-19",
+          "title": "发射"
+        },
+        {
+          "date": "2021-02-09",
+          "title": "进入环火星轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "Emirates Mars Mission（官方）",
+          "url": "https://www.emiratesmarsmission.ae/"
+        }
+      ]
+    },
+    {
+      "id": "curiosity",
+      "nameZh": "好奇号",
+      "nameEn": "Curiosity (Mars Science Laboratory)",
+      "labelZh": "好奇号",
+      "agency": "NASA / JPL",
+      "category": "mars",
+      "targetZh": "火星（盖尔陨石坑）",
+      "phaseZh": "在火星盖尔陨石坑内巡视",
+      "status": "surface",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2011-11-26",
+      "summary": "NASA 的火星车，2012 年在盖尔陨石坑着陆，正在研究火星曾经的宜居环境；它也是目前仍在火星表面工作的最长寿巡视器。",
+      "orbitMode": "horizons",
+      "command": "-76",
+      "milestones": [
+        {
+          "date": "2011-11-26",
+          "title": "发射"
+        },
+        {
+          "date": "2012-08-06",
+          "title": "着陆火星盖尔陨石坑"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Curiosity",
+          "url": "https://science.nasa.gov/mission/msl-curiosity/"
+        }
+      ],
+      "dataNote": "平面位置来自 JPL Horizons 公开星历；巡视器在火星表面的细节位移不会体现在太阳系尺度的地图上。"
+    },
+    {
+      "id": "escapade-blue",
+      "nameZh": "ESCAPADE 蓝",
+      "nameEn": "ESCAPADE Blue",
+      "labelZh": "ESCAPADE 蓝",
+      "agency": "NASA / UC Berkeley SSL",
+      "category": "mars",
+      "targetZh": "火星",
+      "phaseZh": "飞往火星",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2025-11-13",
+      "summary": "ESCAPADE 双子任务中的“蓝”探测器，2025 年 11 月发射，先在地球-太阳 L2 点附近待机， 2026 年 11 月借地球引力转向火星，研究火星磁层与大气逃逸。",
+      "orbitMode": "horizons",
+      "command": "-9",
+      "milestones": [
+        {
+          "date": "2025-11-13",
+          "title": "发射，前往日地 L2 点待机"
+        },
+        {
+          "date": "2026-11",
+          "title": "借地球引力飞向火星"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · ESCAPADE",
+          "url": "https://science.nasa.gov/mission/escapade/"
+        }
+      ],
+      "twin": "escapade-gold"
+    },
+    {
+      "id": "escapade-gold",
+      "nameZh": "ESCAPADE 金",
+      "nameEn": "ESCAPADE Gold",
+      "labelZh": "ESCAPADE 金",
+      "agency": "NASA / UC Berkeley SSL",
+      "category": "mars",
+      "targetZh": "火星",
+      "phaseZh": "飞往火星",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2025-11-13",
+      "summary": "ESCAPADE 双子任务中的“金”探测器，与“蓝”一同于 2025 年 11 月发射，将一前一后抵达火星，从不同位置同时观测火星空间环境。",
+      "orbitMode": "horizons",
+      "command": "-10",
+      "milestones": [
+        {
+          "date": "2025-11-13",
+          "title": "发射，前往日地 L2 点待机"
+        },
+        {
+          "date": "2026-11",
+          "title": "借地球引力飞向火星"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · ESCAPADE",
+          "url": "https://science.nasa.gov/mission/escapade/"
+        }
+      ],
+      "twin": "escapade-blue"
+    },
+    {
+      "id": "jwst",
+      "nameZh": "詹姆斯·韦布空间望远镜",
+      "nameEn": "James Webb Space Telescope",
+      "labelZh": "韦布望远镜",
+      "agency": "NASA / ESA / CSA",
+      "category": "deep",
+      "targetZh": "日地 L2 点",
+      "phaseZh": "在日地 L2 点附近绕行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2021-12-25",
+      "summary": "2021 年发射的下一代红外空间望远镜，在距地球约 150 万公里的日地 L2 点附近绕行，观测早期宇宙、系外行星与恒星形成区。",
+      "orbitMode": "horizons",
+      "command": "-170",
+      "milestones": [
+        {
+          "date": "2021-12-25",
+          "title": "发射"
+        },
+        {
+          "date": "2022-01-24",
+          "title": "抵达日地 L2 点"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Webb",
+          "url": "https://science.nasa.gov/mission/webb/"
+        }
+      ],
+      "dataNote": "韦布位于日地 L2 点，比月球远约 4 倍，落在“地月系”预设视野之外；其位置可在太阳系视图中查看。"
+    },
+    {
+      "id": "bepicolombo",
+      "nameZh": "贝皮可伦坡号",
+      "nameEn": "BepiColombo",
+      "labelZh": "贝皮可伦坡号",
+      "agency": "ESA / JAXA",
+      "category": "inner",
+      "targetZh": "水星",
+      "phaseZh": "抵达水星，正在进入环水星轨道",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2018-10-20",
+      "summary": "ESA 与 JAXA 联合的水星探测器，2018 年发射，经过 8 年飞行与多次行星借力，于 2026 年 12 月抵达水星，将用两个轨道器研究水星的内部、表面与磁层。",
+      "orbitMode": "horizons",
+      "command": "-121",
+      "milestones": [
+        {
+          "date": "2018-10-20",
+          "title": "发射"
+        },
+        {
+          "date": "2026-12",
+          "title": "抵达水星"
+        }
+      ],
+      "sources": [
+        {
+          "label": "ESA · BepiColombo",
+          "url": "https://www.esa.int/Science_Exploration/Space_Science/BepiColombo"
+        },
+        {
+          "label": "NASA Science · BepiColombo",
+          "url": "https://science.nasa.gov/mission/bepicolombo/"
+        }
+      ]
+    },
+    {
+      "id": "parker-solar-probe",
+      "nameZh": "帕克太阳探测器",
+      "nameEn": "Parker Solar Probe",
+      "labelZh": "帕克太阳探测器",
+      "agency": "NASA / JHUAPL",
+      "category": "inner",
+      "targetZh": "太阳",
+      "phaseZh": "在近日点附近反复飞掠太阳",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2018-08-12",
+      "summary": "2018 年发射，不断刷新人造物体距太阳最近的纪录。它穿过日冕研究太阳风与日冕加热之谜，2024 年 12 月以约 610 万公里的距离飞掠太阳。",
+      "orbitMode": "horizons",
+      "command": "-96",
+      "milestones": [
+        {
+          "date": "2018-08-12",
+          "title": "发射"
+        },
+        {
+          "date": "2021-12-14",
+          "title": "首次穿越日冕"
+        },
+        {
+          "date": "2024-12-24",
+          "title": "最近距离飞掠太阳",
+          "detail": "距日面约 610 万公里"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Parker Solar Probe",
+          "url": "https://science.nasa.gov/mission/parker-solar-probe/"
+        }
+      ]
+    },
+    {
+      "id": "solar-orbiter",
+      "nameZh": "太阳轨道飞行器",
+      "nameEn": "Solar Orbiter",
+      "labelZh": "太阳轨道器",
+      "agency": "ESA / NASA",
+      "category": "inner",
+      "targetZh": "太阳",
+      "phaseZh": "在环绕太阳的轨道上飞行",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2020-02-10",
+      "summary": "ESA 与 NASA 联合的太阳探测器，2020 年发射，通过多次金星借力逐渐抬高轨道倾角，首次从高纬视角拍摄太阳两极。",
+      "orbitMode": "horizons",
+      "command": "-144",
+      "milestones": [
+        {
+          "date": "2020-02-10",
+          "title": "发射"
+        },
+        {
+          "date": "2020-06",
+          "title": "首次近日点飞掠"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Solar Orbiter",
+          "url": "https://science.nasa.gov/mission/solar-orbiter/"
+        }
+      ]
+    },
+    {
+      "id": "imap",
+      "nameZh": "IMAP 星际测绘与加速探测器",
+      "nameEn": "Interstellar Mapping and Acceleration Probe",
+      "labelZh": "IMAP",
+      "agency": "NASA",
+      "category": "deep",
+      "targetZh": "日地 L1 点",
+      "phaseZh": "在日地 L1 点探测太阳风与星际边界",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2025-09-24",
+      "summary": "2025 年发射的太阳物理探测器，驻留日地 L1 点，研究太阳风、日球层与星际介质的相互作用，并监测影响地球的空间天气。",
+      "orbitMode": "approx",
+      "glyph": "observatory",
+      "orbitNote": "当前版本使用日地 L1 点的拉格朗日近似位置，未接入 IMAP 的公开实时星历；近似位置仅用于展示任务所在区域，不代表精确轨道。",
+      "milestones": [
+        {
+          "date": "2025-09-24",
+          "title": "发射"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · IMAP",
+          "url": "https://science.nasa.gov/mission/imap/"
+        }
+      ]
+    },
+    {
+      "id": "euclid",
+      "nameZh": "欧几里得号",
+      "nameEn": "Euclid",
+      "labelZh": "欧几里得号",
+      "agency": "ESA",
+      "category": "deep",
+      "targetZh": "日地 L2 点",
+      "phaseZh": "在日地 L2 点测绘暗宇宙",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2023-07-01",
+      "summary": "2023 年发射的 ESA 空间望远镜，在日地 L2 点拍摄遥远星系与引力透镜，研究暗物质、暗能量以及宇宙大尺度结构的演化。",
+      "orbitMode": "approx",
+      "glyph": "observatory",
+      "orbitNote": "当前版本使用日地 L2 点的拉格朗日近似位置，未接入欧几里得号的公开实时星历；近似位置仅用于展示任务所在区域，不代表精确轨道。",
+      "milestones": [
+        {
+          "date": "2023-07-01",
+          "title": "发射"
+        }
+      ],
+      "sources": [
+        {
+          "label": "ESA · Euclid",
+          "url": "https://www.esa.int/Science_Exploration/Space_Science/Euclid"
+        }
+      ]
+    },
+    {
+      "id": "soho",
+      "nameZh": "太阳和日球层天文台",
+      "nameEn": "Solar and Heliospheric Observatory",
+      "labelZh": "SOHO",
+      "agency": "NASA / ESA",
+      "category": "deep",
+      "targetZh": "日地 L1 点",
+      "phaseZh": "在日地 L1 点持续监测太阳",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "1995-12-02",
+      "summary": "1995 年发射，由 NASA 与 ESA 联合运行，长期在日地 L1 点观测日冕、太阳风与空间天气，是运行时间最长的太阳观测任务之一。",
+      "orbitMode": "approx",
+      "glyph": "observatory",
+      "orbitNote": "使用日地 L1 点的拉格朗日近似位置，未刻画 SOHO 的小幅晕轨道运动；页面位置为近似值，不是公开实时星历。",
+      "milestones": [
+        {
+          "date": "1995-12-02",
+          "title": "发射"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · SOHO",
+          "url": "https://science.nasa.gov/mission/soho/"
+        }
+      ]
+    },
+    {
+      "id": "ace",
+      "nameZh": "先进成分探测器",
+      "nameEn": "Advanced Composition Explorer",
+      "labelZh": "ACE",
+      "agency": "NASA",
+      "category": "deep",
+      "targetZh": "日地 L1 点",
+      "phaseZh": "在日地 L1 点测量太阳风与高能粒子",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "1997-08-25",
+      "summary": "1997 年发射，在日地 L1 点测量太阳风、高能粒子与银河宇宙线的成分和能谱，为空间天气预警和太阳物理研究提供持续数据。",
+      "orbitMode": "approx",
+      "glyph": "observatory",
+      "orbitNote": "使用日地 L1 点的拉格朗日近似位置，未刻画 ACE 的利萨如轨道；页面位置为近似值，不是公开实时星历。",
+      "milestones": [
+        {
+          "date": "1997-08-25",
+          "title": "发射"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · ACE",
+          "url": "https://science.nasa.gov/mission/ace/"
+        }
+      ]
+    },
+    {
+      "id": "wind",
+      "nameZh": "风号",
+      "nameEn": "Wind",
+      "labelZh": "风号",
+      "agency": "NASA",
+      "category": "deep",
+      "targetZh": "日地 L1 点",
+      "phaseZh": "在日地 L1 点监测太阳风",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "1994-11-01",
+      "summary": "1994 年发射的太阳风探测器，长期在日地 L1 点附近测量太阳风等离子体与磁场，是空间天气监测网络的早期基石之一。",
+      "orbitMode": "approx",
+      "glyph": "observatory",
+      "orbitNote": "使用日地 L1 点的拉格朗日近似位置，未刻画 Wind 的利萨如轨道；页面位置为近似值，不是公开实时星历。",
+      "milestones": [
+        {
+          "date": "1994-11-01",
+          "title": "发射"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Wind",
+          "url": "https://science.nasa.gov/mission/wind/"
+        }
+      ]
+    },
+    {
+      "id": "dscovr",
+      "nameZh": "深空气候观测站",
+      "nameEn": "Deep Space Climate Observatory",
+      "labelZh": "DSCOVR",
+      "agency": "NOAA / NASA",
+      "category": "deep",
+      "targetZh": "日地 L1 点",
+      "phaseZh": "在日地 L1 点监测太阳风与地球全盘",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2015-02-11",
+      "summary": "2015 年发射，由 NOAA 运行，在日地 L1 点监测太阳风以提供空间天气预警，同时从约 150 万公里外拍摄地球全盘。",
+      "orbitMode": "approx",
+      "glyph": "observatory",
+      "orbitNote": "使用日地 L1 点的拉格朗日近似位置，未刻画 DSCOVR 的利萨如轨道；页面位置为近似值，不是公开实时星历。",
+      "milestones": [
+        {
+          "date": "2015-02-11",
+          "title": "发射"
+        },
+        {
+          "date": "2015-06-08",
+          "title": "抵达日地 L1 点"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · DSCOVR",
+          "url": "https://science.nasa.gov/mission/dscovr/"
+        }
+      ]
+    },
+    {
+      "id": "aditya-l1",
+      "nameZh": "阿迪蒂亚-L1 太阳探测器",
+      "nameEn": "Aditya-L1",
+      "labelZh": "Aditya-L1",
+      "agency": "ISRO",
+      "category": "deep",
+      "targetZh": "日地 L1 点",
+      "phaseZh": "在日地 L1 晕轨道观测太阳",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2023-09-02",
+      "summary": "印度首个太阳观测任务，2023 年发射，2024 年进入日地 L1 点附近的晕轨道，持续观测光球、色球与日冕，研究太阳活动及其对空间天气的影响。",
+      "orbitMode": "approx",
+      "glyph": "observatory",
+      "orbitNote": "使用日地 L1 点的拉格朗日近似位置，未刻画 Aditya-L1 的晕轨道；页面位置为近似值，不是公开实时星历。",
+      "milestones": [
+        {
+          "date": "2023-09-02",
+          "title": "发射"
+        },
+        {
+          "date": "2024-01-06",
+          "title": "进入日地 L1 晕轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "ISRO · Aditya-L1",
+          "url": "https://www.isro.gov.in/Aditya_L1.html"
+        }
+      ]
+    },
+    {
+      "id": "stereo-a",
+      "nameZh": "日地关系天文台 A",
+      "nameEn": "STEREO Ahead",
+      "labelZh": "STEREO-A",
+      "agency": "NASA",
+      "category": "inner",
+      "targetZh": "日心轨道",
+      "phaseZh": "在略快于地球的日心轨道观测太阳",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2006-10-26",
+      "summary": "2006 年发射的双探测器之一，在略快于地球的日心轨道上从不同视角观测太阳与日冕物质抛射； 2023 年近距离飞掠地球后继续在轨工作。",
+      "orbitMode": "approx",
+      "glyph": "observatory",
+      "orbitNote": "以地球公转轨道为基准，按略小的轨道半径与约 65° 的相位提前量近似 STEREO-A 的日心轨道；未计入轨道漂移细节，页面位置为近似值。",
+      "milestones": [
+        {
+          "date": "2006-10-26",
+          "title": "发射"
+        },
+        {
+          "date": "2023-08-17",
+          "title": "近距离飞掠地球"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · STEREO",
+          "url": "https://science.nasa.gov/mission/stereo/"
+        }
+      ]
+    },
+    {
+      "id": "perseverance",
+      "nameZh": "毅力号火星车",
+      "nameEn": "Perseverance Mars Rover",
+      "labelZh": "毅力号",
+      "agency": "NASA / JPL",
+      "category": "mars",
+      "targetZh": "火星（耶泽罗陨石坑）",
+      "phaseZh": "在火星表面巡视并采集样本",
+      "status": "surface",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2020-07-30",
+      "summary": "2020 年发射，2021 年在火星耶泽罗陨石坑着陆，寻找古代微生物存在的迹象，采集并封存岩石与土壤样本，为火星样本返回任务做准备。",
+      "orbitMode": "approx",
+      "glyph": "rover",
+      "orbitNote": "毅力号位于火星表面，地图上以火星中心近似表示其位置；当前版本未接入毅力号的公开实时星历，火星位置本身来自 Horizons。",
+      "milestones": [
+        {
+          "date": "2020-07-30",
+          "title": "发射"
+        },
+        {
+          "date": "2021-02-18",
+          "title": "着陆耶泽罗陨石坑"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Perseverance",
+          "url": "https://science.nasa.gov/mission/mars-2020-perseverance/"
+        }
+      ]
+    },
+    {
+      "id": "tianwen-1",
+      "nameZh": "天问一号环绕器",
+      "nameEn": "Tianwen-1 Orbiter",
+      "labelZh": "天问一号",
+      "agency": "CNSA",
+      "category": "mars",
+      "targetZh": "火星轨道",
+      "phaseZh": "在火星轨道环绕探测与中继通信",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2020-07-23",
+      "summary": "2020 年发射，2021 年进入火星轨道并释放着陆巡视器；环绕器继续在轨运行，开展火星遥感探测并为火星车提供中继通信。",
+      "orbitMode": "approx",
+      "glyph": "orbiter",
+      "orbitNote": "基于公开报道的火星中继轨道周期与远近火点作两体近似，轨道面取向与相位为估算值；未接入天问一号公开实时星历，页面位置仅表示大致轨道范围。",
+      "milestones": [
+        {
+          "date": "2020-07-23",
+          "title": "发射"
+        },
+        {
+          "date": "2021-02-10",
+          "title": "进入火星轨道"
+        },
+        {
+          "date": "2021-05-15",
+          "title": "着陆巡视器着陆火星"
+        }
+      ],
+      "sources": [
+        {
+          "label": "NASA Science · Tianwen-1",
+          "url": "https://science.nasa.gov/mission/tianwen-1/"
+        },
+        {
+          "label": "CNSA · 中国国家航天局",
+          "url": "https://www.cnsa.gov.cn/english/"
+        }
+      ]
+    },
+    {
+      "id": "tianwen-2",
+      "nameZh": "天问二号",
+      "nameEn": "Tianwen-2",
+      "labelZh": "天问二号",
+      "agency": "CNSA",
+      "category": "small",
+      "targetZh": "小行星 469219 Kamo'oalewa",
+      "phaseZh": "对近地小行星 Kamo'oalewa 进行伴飞探测",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2025-05-29",
+      "summary": "2025 年发射的小行星探测任务，前往近地小行星 469219 Kamo'oalewa 开展伴飞探测与采样，之后计划继续前往主带彗星 311P/PANSTARRS。",
+      "orbitMode": "approx",
+      "glyph": "flyby",
+      "orbitNote": "尚未取得天问二号的公开实时轨道；暂以目标小行星 469219 Kamo'oalewa 的日心轨道（JPL SBDB 根数）近似其位置，不代表探测器的实际轨迹或相对相位。",
+      "milestones": [
+        {
+          "date": "2025-05-29",
+          "title": "发射"
+        }
+      ],
+      "sources": [
+        {
+          "label": "CNSA · 中国国家航天局",
+          "url": "https://www.cnsa.gov.cn/english/"
+        },
+        {
+          "label": "JPL Small-Body Database · 469219 Kamo'oalewa",
+          "url": "https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html#/?sstr=469219"
+        }
+      ]
+    },
+    {
+      "id": "chandrayaan-2",
+      "nameZh": "月船二号轨道器",
+      "nameEn": "Chandrayaan-2 Orbiter",
+      "labelZh": "月船二号",
+      "agency": "ISRO",
+      "category": "moon",
+      "targetZh": "月球轨道",
+      "phaseZh": "在月球极轨道环绕探测",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2019-07-22",
+      "summary": "2019 年发射，轨道器进入月球极轨道，持续绘制月表地貌、探测水冰与稀薄大气，并为印度后续月球任务提供通信中继。",
+      "orbitMode": "approx",
+      "glyph": "orbiter",
+      "orbitNote": "以高度约 100 公里的月球极轨圆轨道作两体近似，轨道面与相位为估算值；未接入月船二号的公开实时星历，页面位置仅表示其在月球附近运行。",
+      "milestones": [
+        {
+          "date": "2019-07-22",
+          "title": "发射"
+        },
+        {
+          "date": "2019-09-02",
+          "title": "进入月球轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "ISRO · Chandrayaan-2",
+          "url": "https://www.isro.gov.in/Chandrayaan2.html"
+        }
+      ]
+    },
+    {
+      "id": "change-4",
+      "nameZh": "嫦娥四号着陆器",
+      "nameEn": "Chang'e 4 Lander",
+      "labelZh": "嫦娥四号",
+      "agency": "CNSA",
+      "category": "moon",
+      "targetZh": "月球背面（冯·卡门陨石坑）",
+      "phaseZh": "在月球背面进行就位探测",
+      "status": "surface",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2018-12-07",
+      "summary": "2018 年发射，2019 年 1 月实现人类首次月球背面软着陆，开展月表中子与辐射剂量探测、低频射电天文观测等就位探测任务。",
+      "orbitMode": "approx",
+      "glyph": "rover",
+      "orbitNote": "着陆器固定于月球背面，地图上以月球位置近似表示；月球的日心与地心位置来自公开星历。",
+      "milestones": [
+        {
+          "date": "2018-12-07",
+          "title": "发射"
+        },
+        {
+          "date": "2019-01-03",
+          "title": "实现月球背面软着陆"
+        }
+      ],
+      "sources": [
+        {
+          "label": "CNSA · 中国国家航天局",
+          "url": "https://www.cnsa.gov.cn/english/"
+        }
+      ]
+    },
+    {
+      "id": "yutu-2",
+      "nameZh": "玉兔二号巡视器",
+      "nameEn": "Yutu-2 Rover",
+      "labelZh": "玉兔二号",
+      "agency": "CNSA",
+      "category": "moon",
+      "targetZh": "月球背面",
+      "phaseZh": "在月球背面巡视探测",
+      "status": "surface",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2018-12-07",
+      "summary": "随嫦娥四号登陆月球背面的巡视器，持续开展月表形貌与矿物成分探测，是月球背面工作时间最长的月球车。",
+      "orbitMode": "approx",
+      "glyph": "rover",
+      "orbitNote": "巡视器位于月球背面，地图上以月球位置近似表示；月球的日心与地心位置来自公开星历。",
+      "milestones": [
+        {
+          "date": "2018-12-07",
+          "title": "发射"
+        },
+        {
+          "date": "2019-01-03",
+          "title": "随嫦娥四号登陆月球背面"
+        }
+      ],
+      "sources": [
+        {
+          "label": "CNSA · 中国国家航天局",
+          "url": "https://www.cnsa.gov.cn/english/"
+        }
+      ]
+    },
+    {
+      "id": "queqiao",
+      "nameZh": "鹊桥号中继星",
+      "nameEn": "Queqiao Relay Satellite",
+      "labelZh": "鹊桥号",
+      "agency": "CNSA",
+      "category": "moon",
+      "targetZh": "地月 L2 点",
+      "phaseZh": "在地月 L2 点附近提供月背中继通信",
+      "status": "active",
+      "statusChecked": "2026-12-25",
+      "launchDate": "2018-05-20",
+      "summary": "2018 年发射，运行于地月 L2 点附近的晕轨道，为嫦娥四号月背着陆与玉兔二号巡视提供地月中继通信。",
+      "orbitMode": "approx",
+      "glyph": "observatory",
+      "orbitNote": "按月球背地侧约 6.5 万公里的地月 L2 点作拉格朗日近似，未刻画晕轨道细节；页面位置为近似值，不是公开实时星历。",
+      "milestones": [
+        {
+          "date": "2018-05-20",
+          "title": "发射"
+        },
+        {
+          "date": "2018-06-14",
+          "title": "进入地月 L2 使命轨道"
+        }
+      ],
+      "sources": [
+        {
+          "label": "CNSA · 中国国家航天局",
+          "url": "https://www.cnsa.gov.cn/english/"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+import { useEffect, useRef } from 'react';
+import { TEXTURE_CREDIT } from '../lib/bodyVisuals';
+import { formatDate, formatDateTime } from '../lib/format';
+import type { Manifest } from '../lib/schema';
+
+interface Props {
+  open: boolean;
+  manifest: Manifest;
+  onClose: () => void;
+}
+
+export default function AboutModal({ open, manifest, onClose }: Props) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    const t = window.setTimeout(() => closeRef.current?.focus(), 30);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      window.clearTimeout(t);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        className="about-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="about-title"
+        tabIndex={-1}
+      >
+        <header className="about-head">
+          <div>
+            <span className="eyebrow">ABOUT THE DATA</span>
+            <h2 id="about-title">数据、精度与比例说明</h2>
+          </div>
+          <button ref={closeRef} type="button" className="icon-btn" onClick={onClose} aria-label="关闭数据说明">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+          </button>
+        </header>
+
+        <div className="about-body">
+          <section>
+            <span className="about-num">01</span>
+            <h3>这个网站是什么</h3>
+            <p>
+              把仍在工作的月球与深空探测器放在同一张可交互星图上。位置分两类：有公开星历的走 NASA/JPL Horizons，
+              没有当前公开星历的走明确标注的近似轨道。不是官方任务控制界面，也不接入探测器的实时遥测。
+            </p>
+          </section>
+
+          <section>
+            <span className="about-num">02</span>
+            <h3>位置与派生读数</h3>
+            <p>
+              <strong>星历任务：</strong>探测器、太阳、行星与月球的位置和速度来自 NASA/JPL-Caltech 的{' '}
+              <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noreferrer noopener">
+                JPL Horizons System
+              </a>
+              （VECTORS，日心黄道 J2000）。页面以构建时刻为中心覆盖过去 14 天与未来 30 天，每 6 小时一个采样点，
+              用位置与速度做 Hermite 插值；未来 30 天为轨道预测，Horizons 原始时标 TDB 换算为 UTC 与北京时间。
+            </p>
+            <p>
+              <strong>近似轨道任务：</strong>使用公开轨道根数或任务阶段做两体 Kepler 外推、日地/地月 L1、L2 拉格朗日点近似、
+              表面任务固定于目标天体等模型。它们覆盖当前显示窗口，不代表精确轨迹，也不能用于导航、测控或碰撞分析；
+              界面上以虚线图标、<code>≈</code> 前缀与“近似轨道”标记区分。距地/距日距离、速度与单程光行时
+              由同一份状态实时计算（光行时 = 地心距离 ÷ 光速），近似任务同样适用。
+            </p>
+          </section>
+
+          <section>
+            <span className="about-num">03</span>
+            <h3>任务范围</h3>
+            <p>
+              当前收录 {manifest.missions.length} 个在飞/在役的月球与深空主任务（核验至 {manifest.statusChecked}），
+              包含政府与商业任务：有公开星历的优先使用星历，其余以近似轨道收录。不收录已结束、失败或未发射任务，
+              仅近地轨道任务，以及搭乘 CubeSat/技术验证器。例如赫拉号（Hera）的公开星历只到 2027-01-13，
+              超出后显示“无星历”而不外推。任务目录维护在 <code>data/missions.yaml</code>。
+            </p>
+          </section>
+
+          <section>
+            <span className="about-num">04</span>
+            <h3>比例与视觉</h3>
+            <ul>
+              <li>
+                <strong>日心系：</strong>压缩模式使用 <code>r′ = ln(1 + r) + 0.55 · (1 − e<sup>−r / 0.6</sup>)</code>
+                （r 单位为 AU），只改变画面、不改变任何读数；真实距离模式按线性比例绘制。
+              </li>
+              <li>
+                <strong>地月系：</strong>以地球为中心、按真实公里数线性显示，视野半径约 56 万公里。
+              </li>
+              <li>
+                <strong>球体与符号：</strong>行星与月球使用真实纹理但尺寸经过放大；2D 为俯视轨道图上的受光球体，
+                3D 为实时受光的球体。探测器默认使用单色线描符号：实线表示星历任务，虚线 + <code>≈</code> 表示近似轨道，
+                颜色只表示选中与状态。
+              </li>
+              <li>
+                <strong>3D 模型：</strong>在 3D 视图中选中首批 6 个任务（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、
+                OSIRIS-APEX）之一时，该探测器的符号才会按需替换为 3D 模型，可用“近看”飞到模型特写；其余任务保持线描符号，
+                2D 轨道图始终使用符号。模型来自 NASA 3D Resources，经减面、贴图压缩与降饱和处理，尺寸经过放大，只用于展示。
+              </li>
+              <li>
+                <strong>纹理与模型：</strong>{TEXTURE_CREDIT.label}；3D 模型 NASA 3D Resources（署名见{' '}
+                <code>public/models/CREDITS.md</code>），全部随站点本地打包。
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <span className="about-num">05</span>
+            <h3>限制与更新</h3>
+            <p>
+              本站仅用于展示与科普，不能用于导航、测控或轨道碰撞分析。行星参考轨道来自 J2000 平均轨道根数；
+              星历任务的历史轨迹为 Horizons 公开星历的抽样，数据起点晚于发射时会如实标注；近似轨道只生成当前窗口轨迹，
+              不含发射以来的完整历史。站点为纯静态页面，GitHub Actions 每 6 小时拉取并校验数据，校验失败则保留上一版。
+            </p>
+            <p className="about-meta">
+              快照 {formatDateTime(Date.parse(manifest.updatedAt))} 北京时间（{manifest.updatedAt}）·
+              星历窗口 {formatDate(manifest.window.start)} — {formatDate(manifest.window.end)} · 数据署名：{manifest.attribution.data}
+            </p>
+          </section>
+        </div>
+
+        <footer className="about-foot">
+          <span>{manifest.attribution.disclaimer}</span>
+          <button type="button" className="btn-primary" onClick={onClose}>
+            知道了
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}

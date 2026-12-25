@@ -1,0 +1,99 @@
+name: Verify, refresh data & deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Every 6 hours (GitHub cron is UTC; scheduled runs can be delayed a little).
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify (unit tests + E2E)
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run data:validate
+      - run: npm test
+      - run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser tests
+        run: npx playwright test
+        env:
+          CI: '1'
+
+  refresh-deploy:
+    name: Refresh Horizons data & deploy Pages
+    # Push deploys wait for the full verify job (build + E2E). Scheduled and manual
+    # runs have no verify job; they still fetch, validate, unit-test and build below.
+    needs: verify
+    if: |
+      always() && github.event_name != 'pull_request' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.verify.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # The site is static, so a failed Horizons fetch or validation simply stops this job:
+      # the previously deployed version stays online instead of shipping a broken map.
+      - name: Fetch fresh ephemerides and validate
+        run: |
+          npm run data:snapshot
+          npm run data:history
+          npm run data:validate
+
+      - run: npm test
+      - run: npm run build
+
+      - name: Check Cloudflare configuration
+        id: cf
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ] && [ -n "$CF_PROJECT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Cloudflare 尚未配置：请在仓库 Secrets 设置 CLOUDFLARE_API_TOKEN（Pages: Edit 权限）、CLOUDFLARE_ACCOUNT_ID，并在 Variables 设置 CLOUDFLARE_PAGES_PROJECT。本次只完成构建与校验，不上传。"
+          fi
+
+      - name: Deploy to Cloudflare Pages
+        if: steps.cf.outputs.ready == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.177.0'
+          # No --branch: deploys to the Pages project's production environment.
+          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }}

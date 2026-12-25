@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.cache/
+.zcode/
+.wrangler/
+
+# Unrelated local material already sitting in the workspace root — never part of this site.
+机电2班元旦晚会/
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
+blob-report/
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+# Single-page interactive star map; state lives in query parameters on the root URL.
