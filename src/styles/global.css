@@ -1762,6 +1762,10 @@ a {
 .m3-probe.has-model .m3-label {
   left: 26px;
 }
+/* Approximate-orbit models keep the dashed language that the old dashed glyph carried. */
+.m3-probe.has-model.is-approx .m3-halo {
+  border-style: dashed;
+}
 
 .scene-loading {
   position: absolute;

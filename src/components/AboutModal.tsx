@@ -108,12 +108,14 @@ export default function AboutModal({ open, manifest, onClose }: Props) {
                 颜色只表示选中与状态。
               </li>
               <li>
-                <strong>3D 模型：</strong>在 3D 视图中选中首批 6 个任务（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、
-                OSIRIS-APEX）之一时，该探测器的符号才会按需替换为 3D 模型，可用“近看”飞到模型特写；其余任务保持线描符号，
-                2D 轨道图始终使用符号。模型来自 NASA 3D Resources，经减面、贴图压缩与降饱和处理，尺寸经过放大，只用于展示。
+                <strong>3D 模型：</strong>在 3D 视图中选中已建模的 15 个任务之一（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、
+                OSIRIS-APEX、欧罗巴快船、毅力号、好奇号、MRO、LRO、ACE、Wind、DSCOVR、STEREO-A）时，该探测器的符号才会按需替换为
+                3D 模型，可用“近看”飞到模型特写；其余 24 个任务保持线描符号，2D 轨道图始终使用符号。LRO 仅在地月系视图显示
+                （太阳系视图不绘制月球，因此保留符号并提供切换按钮）；近似轨道任务的模型仍保留 <code>≈</code> 与虚线光晕。
+                模型来自 NASA 3D Resources 与 NASA VTAD，经减面、贴图压缩与降饱和处理，尺寸经过放大，只用于展示。
               </li>
               <li>
-                <strong>纹理与模型：</strong>{TEXTURE_CREDIT.label}；3D 模型 NASA 3D Resources（署名见{' '}
+                <strong>纹理与模型：</strong>{TEXTURE_CREDIT.label}；3D 模型 NASA 3D Resources / NASA VTAD（署名见{' '}
                 <code>public/models/CREDITS.md</code>），全部随站点本地打包。
               </li>
             </ul>

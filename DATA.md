@@ -179,8 +179,8 @@ Horizons 与 NASA 不背书本项目；数据按公开科研数据惯例署名�
 
 ## 8. 校验与可复现性
 
-- **单元测试**（50 个）：Hermite 插值（线性与三次多项式精确性）、覆盖边界、径向压缩的方向/单调性、轨道椭圆、Horizons 文本解析（使用 `tests/fixtures/horizons-voyager1.txt` 真实响应）、查询规划（approx 任务不进入 Horizons 查询计划）、地月系逐点相对地球的轨迹换算、筛选排序、基线数据不变量、天体外观元数据与本地纹理文件完整性、近似轨道模型（开普勒方程求解、圆轨道速度、L1/L2 位置、固定表面目标、地球相对相位）、3D 模型登记表与朝向/尺寸/近距离取景辅助函数（GLB 存在、无 Draco/KTX2、共用的 Voyager 资源）。
-- **E2E**（15 个，Playwright）：首屏全部任务与满尺寸画布、2D 缩放与复位、搜索并选中旅行者 1 号、2D↔3D 状态保持与跟随开关、纹理球体与默认线描符号（含“未选中不加载模型”）、仅选中带模型任务时才显示 3D 模型并按需加载 GLB、控制条与详情面板的“近看”模式、近似轨道在列表/详情/2D/3D 的标注、近似月球任务在地月系的呈现、地月系 LRO 在 2D/3D 的呈现、未来时间轴与回放/回到现在、Hera 超覆盖“无星历”、数据说明弹窗、分类筛选与重置、WebGL 不可用降级、390×844 移动端抽屉/详情与从详情抽屉进入模型特写。
+- **单元测试**（51 个）：Hermite 插值（线性与三次多项式精确性）、覆盖边界、径向压缩的方向/单调性、轨道椭圆、Horizons 文本解析（使用 `tests/fixtures/horizons-voyager1.txt` 真实响应）、查询规划（approx 任务不进入 Horizons 查询计划）、地月系逐点相对地球的轨迹换算、筛选排序、基线数据不变量、天体外观元数据与本地纹理文件完整性、近似轨道模型（开普勒方程求解、圆轨道速度、L1/L2 位置、固定表面目标、地球相对相位）、3D 模型登记表与朝向/尺寸/近距离取景辅助函数（15 个任务 / 14 套 GLB 存在、无 Draco/KTX2、共用的 Voyager 资源、近似轨道模型可登记、LRO 仅允许地月系视图）。
+- **E2E**（17 个，Playwright）：首屏全部任务与满尺寸画布、2D 缩放与复位、搜索并选中旅行者 1 号、2D↔3D 状态保持与跟随开关、纹理球体与默认线描符号（含“未选中不加载模型”）、仅选中带模型任务时才显示 3D 模型并按需加载 GLB、控制条与详情面板的“近看”模式、未建模近似任务的虚线标注、已建模近似任务（毅力号）的 3D 模型 + `≈` + 虚线光晕、近似月球任务在地月系的呈现、地月系 LRO 的 2D/3D 与模型、太阳系视图中 LRO 不加载模型并提供“切到地月系看 3D 模型”切换、未来时间轴与回放/回到现在、Hera 超覆盖“无星历”、数据说明弹窗、分类筛选与重置、WebGL 不可用降级、390×844 移动端抽屉/详情与从详情抽屉进入模型特写。
 - **`npm run data:validate`**：会检查全部 39 个任务与 11 个天体是否齐全、帧网格是否严格 6h、Horizons 任务过去 13.5 天/未来 29.5 天覆盖（Hera 记录为“覆盖有限”但不报错）、approx 任务完整 178 帧覆盖与速度/位置有限性、地月与日地距离合理区间、轨迹索引与点单调性、近似轨道轨迹必须带 `approx` 标记并覆盖当前窗口、地心轨迹距地 < 600 万 km 等。
 - **CI 行为**：`.github/workflows/ci-deploy.yml` 在 push/PR 上运行 `verify`（校验、单测、构建、Playwright E2E）；push 到 `main` 的部署任务会等待 `verify` 通过后再抓取 Horizons、校验、单测、构建并上传 Cloudflare Pages（每 6 小时定时与手动 `workflow_dispatch` 同样抓取、校验、单测、构建并部署，但跳过 E2E 以节省私有仓库 Actions 分钟数）。任一刷新、校验、单测或构建步骤失败即中止且不上传，上一版网站保持在线。
 
@@ -219,5 +219,5 @@ npm test
 - 近似轨道根数：天问二号近似使用 JPL Solar System Dynamics 小行星数据库（https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html#/?sstr=469219）中 469219 Kamo'oalewa 的日心根数；其余近似轨道参数（L1/L2 偏移、火星中继轨道、月球极轨、地球相对相位等）在 `data/missions.yaml` 的 `orbit` 字段与 4.1 节中说明，均为公开任务资料量级的近似，不代表任务方公布的精确轨道。
 - 太阳、行星、月球纹理：Solar System Scope（https://www.solarsystemscope.com/textures/，CC BY 4.0，已本地打包）；冥王星全球色彩图：NASA/Johns Hopkins University Applied Physics Laboratory/Southwest Research Institute（New Horizons，图像 PIA11707，NASA 公有领域）。完整清单位于 `public/textures/CREDITS.md`；页面“数据说明”中同步署名。
 - 标志、图片：未使用 NASA/JPL 或其他机构标志；星空、太阳光晕与探测器符号为程序绘制。
-- 3D 探测器模型：NASA 3D Resources（NASA Science / `nasa/NASA-3D-Resources`，经离线减面、贴图压缩与降饱和处理）；逐模型来源页、署名与改动见 `public/models/CREDITS.md`。NASA 不为本站背书。
+- 3D 探测器模型：NASA 3D Resources（NASA Science / `nasa/NASA-3D-Resources`）与 NASA Visualization Technology Applications and Development（VTAD，NASA Science 资源页提供的 GLB；均经离线减面、贴图压缩与降饱和处理）；逐模型来源页、署名与改动见 `public/models/CREDITS.md`。NASA 不为本站背书。
 - 若公开部署或再分发，请保留本文件与“数据说明”中的署名与免责声明；代码以 MIT 许可发布（见 `LICENSE`），与数据、模型、纹理、字体的各自许可相互独立。

@@ -42,6 +42,43 @@ const CONFIG = {
     src: 'osiris-rex.glb', out: 'osiris-rex.glb', rotX: 0, rotY: -90,
     stripNormals: true, creaseDeg: 46, simplify: { ratio: 0.06, error: 1.0, targetTris: 30000 }, texMax: {},
   },
+  // ---- Second batch (NASA 3D Resources + VTAD) ----
+  europa: {
+    src: 'europa-clipper.glb', out: 'europa-clipper.glb', rotX: 0, rotY: 0,
+    stripNormalsKeepUv: true, creaseDeg: 46,
+    simplify: { ratio: 0.16, error: 1.0, targetTris: 36000 },
+    texMax: { default: 512, clipper_solar_cells_albedo: 1024 },
+  },
+  perseverance: {
+    src: 'perseverance-vtad.glb', out: 'perseverance.glb', rotX: 0, rotY: 0,
+    stripNormalsKeepUv: true, creaseDeg: 46,
+    simplify: { ratio: 0.18, error: 1.0, targetTris: 38000 },
+    texMax: { default: 512 },
+  },
+  curiosity: {
+    src: 'curiosity.glb', out: 'curiosity.glb', rotX: 0, rotY: 0,
+    simplify: { ratio: 0.65, error: 1.0, targetTris: 34000 }, texMax: { default: 512 },
+  },
+  mro: {
+    src: 'mro-vtad.glb', out: 'mro.glb', rotX: 90, rotY: 0, simplify: null, texMax: { default: 512 },
+  },
+  lro: {
+    src: 'lro-a.glb', out: 'lro.glb', rotX: 0, rotY: 0,
+    stripNormals: true, creaseDeg: 46, simplify: { ratio: 0.45, error: 1.0, targetTris: 34000 }, texMax: {},
+  },
+  ace: {
+    src: 'ace.glb', out: 'ace.glb', rotX: 90, rotY: 0, simplify: null, texMax: {},
+  },
+  wind: {
+    src: 'wind.glb', out: 'wind.glb', rotX: 90, rotY: 0, simplify: null, texMax: {},
+  },
+  dscovr: {
+    src: 'dscovr.glb', out: 'dscovr.glb', rotX: 0, rotY: 0, simplify: null, texMax: {},
+  },
+  stereo: {
+    src: 'stereo.glb', out: 'stereo-a.glb', rotX: 90, rotY: 0,
+    stripNormals: true, creaseDeg: 46, simplify: { ratio: 0.65, error: 1.0, targetTris: 26000 }, texMax: {},
+  },
 };
 
 // ---------- small matrix helpers (column-major glTF convention) ----------
@@ -94,12 +131,12 @@ function gradeColor(rgba) {
 function gradeMaterial(mat) {
   const name = (mat.getName() || 'material').toLowerCase();
   let metal = 0.06, rough = 0.68;
-  if (/(gold|silver|bronze|metal|foil|dish|shiny|puck|reflect|tpp|alumin|chrome)/.test(name)) {
+  if (/(gold|silver|bronze|brass|copper|metal|foil|dish|shiny|puck|reflect|tpp|alumin|chrome)/.test(name)) {
     metal = 0.42; rough = 0.44;
     if (/(gold|silver|reflect|mirror)/.test(name)) { metal = 0.5; rough = 0.38; }
   }
   if (/(solar|panel|gpmcore)/.test(name)) { metal = 0.26; rough = 0.42; }
-  if (/(black|matte|dark|rubber|velcro|krinkle|paint)/.test(name)) { metal = 0.02; rough = 0.8; }
+  if (/(black|matte|dark|rubber|velcro|krinkle|paint|blanket|glass)/.test(name)) { metal = 0.02; rough = 0.8; }
   if (/(white|lambert|default)/.test(name) && !/(black|foil|gold|silver)/.test(name)) { metal = 0.04; rough = 0.72; }
   const mode = mat.getAlphaMode();
   const hasTex = !!mat.getBaseColorTexture();
@@ -208,7 +245,9 @@ function rebuildNormals(doc, creaseDeg) {
         const l = Math.hypot(x, y, z) || 1;
         vn[v * 3] = x / l; vn[v * 3 + 1] = y / l; vn[v * 3 + 2] = z / l;
       }
-      const outPos = [], outNrm = [], outIdx = [];
+      const uv = prim.getAttribute('TEXCOORD_0');
+      const uva = uv ? uv.getArray() : null;
+      const outPos = [], outNrm = [], outIdx = [], outUv = [];
       const remap = new Map();
       for (let t = 0; t < nTri; t++) {
         let fx = face[t * 3], fy = face[t * 3 + 1], fz = face[t * 3 + 2];
@@ -227,12 +266,16 @@ function rebuildNormals(doc, creaseDeg) {
             remap.set(key, oi);
             outPos.push(p[vi * 3], p[vi * 3 + 1], p[vi * 3 + 2]);
             outNrm.push(nxo, nyo, nzo);
+            if (uva) outUv.push(uva[vi * 2], uva[vi * 2 + 1]);
           }
           outIdx.push(oi);
         }
       }
       pos.setArray(new Float32Array(outPos));
       prim.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(outNrm)));
+      if (uva) {
+        prim.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(outUv)));
+      }
       const idxArr = outPos.length / 3 > 65535 ? new Uint32Array(outIdx) : new Uint16Array(outIdx);
       if (idxAcc) idxAcc.setArray(idxArr);
       else prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(idxArr));
@@ -293,13 +336,19 @@ async function processOne(key, cfg) {
   console.log(`\n[${key}] ${cfg.src}: ${countTris(meshList)} tris, ${meshList.length} meshes, ${root.listMaterials().length} materials, ${root.listTextures().length} textures`);
 
   // Unweld triangle-soup exports and strip attributes that block welding/simplification.
-  if (cfg.stripNormals) {
+  // `stripNormalsKeepUv` keeps TEXCOORD_0 so textured models can be rebuilt with their maps.
+  const stripMode = cfg.stripNormals ? 'noUv' : cfg.stripNormalsKeepUv ? 'keepUv' : null;
+  if (stripMode) {
+    const attrs =
+      stripMode === 'keepUv'
+        ? ['TEXCOORD_1', 'TANGENT', 'COLOR_0', 'NORMAL']
+        : ['TEXCOORD_0', 'TEXCOORD_1', 'TANGENT', 'COLOR_0', 'NORMAL'];
     for (const mesh of meshList) {
       for (const prim of mesh.listPrimitives()) {
-        for (const attr of ['TEXCOORD_0', 'TEXCOORD_1', 'TANGENT', 'COLOR_0', 'NORMAL']) prim.setAttribute(attr, null);
+        for (const attr of attrs) prim.setAttribute(attr, null);
       }
     }
-    await doc.transform(prune({ keepLeaves: false, keepAttributes: false }));
+    await doc.transform(prune({ keepLeaves: false, keepAttributes: stripMode === 'keepUv' }));
   }
 
   // Weld first so simplification can collapse across former vertex splits.
@@ -311,9 +360,9 @@ async function processOne(key, cfg) {
     await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio, error: cfg.simplify.error, lockBorder: false }));
     console.log(`  simplified ${triNow} → ${countTris(meshList)} tris (ratio ${ratio.toFixed(3)}, error ${cfg.simplify.error})`);
   }
-  if (cfg.stripNormals) {
+  if (stripMode) {
     rebuildNormals(doc, cfg.creaseDeg ?? 46);
-    console.log(`  rebuilt smooth normals at ${cfg.creaseDeg ?? 46}° crease`);
+    console.log(`  rebuilt smooth normals at ${cfg.creaseDeg ?? 46}° crease${stripMode === 'keepUv' ? ' (UV kept)' : ''}`);
   }
   await doc.transform(dedup());
 

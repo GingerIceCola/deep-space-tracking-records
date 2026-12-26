@@ -22,13 +22,17 @@
 | --- | --- |
 | ![韦布望远镜 3D 模型特写](docs/screenshot-3d-model-closeup.png) | ![移动端 3D 模型特写](docs/screenshot-mobile-model.png) |
 
+| 3D 模型特写（欧罗巴快船） | 3D 模型特写（毅力号，保留 ≈ 与虚线光晕） |
+| --- | --- |
+| ![欧罗巴快船 3D 模型特写](docs/screenshot-3d-model-europa.png) | ![毅力号 3D 模型特写](docs/screenshot-3d-model-perseverance.png) |
+
 截图使用基线快照（2026-12-24T20:00Z）生成；线上数字会随每次星历刷新而变化。
 
 ## 亮点
 
 - **2D / 3D 共用一套状态**：视图、时刻、选中探测器、目标类别、场景预设、距离比例都同步；可分享 URL 还原现场。
 - **真实太阳系**：2D 俯视轨道图与 3D 场景都使用本地打包的行星纹理、受光球体、土星环、地球云层与地月系统，不再是色点；探测器默认使用单色线描符号。
-- **按需出现的 3D 探测器模型**：在 3D 视图中选中首批 6 个任务（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、OSIRIS-APEX）之一时，该探测器的符号才替换为 3D 模型，GLB 也到选中时才加载；其余任务与 2D 视图始终保持线描符号，场景不会堆满模型。选中后可点“近看”飞到单个模型的特写，再点或“复位”回到全景。
+- **按需出现的 3D 探测器模型**：在 3D 视图中选中已建模的 15 个任务之一（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、OSIRIS-APEX、欧罗巴快船、毅力号、好奇号、MRO、LRO、ACE、Wind、DSCOVR、STEREO-A）时，该探测器的符号才替换为 3D 模型，GLB 也到选中时才加载；其余 24 个任务与 2D 视图始终保持线描符号，场景不会堆满模型。选中后可点“近看”飞到单个模型的特写，再点或“复位”回到全景。LRO 仅在地月系视图显示，太阳系视图保留符号并提供“切到地月系看 3D 模型”；近似轨道任务的模型保留 `≈` 与虚线光晕。
 - **纸面编辑风格**：暖灰白纸面外壳配深墨色轨道展板，以留白、发丝线与字号字重建立层级；每个指标只保留数值、单位与来源。
 - **日心系 + 地月系**：内太阳系、太阳系全景、地月系三个范围；日心系支持“压缩距离 / 真实距离”。地月系以地球为中心、以 km 为单位线性显示。
 - **天然“任务控制”体验**：实时走时、时间轴（过去 14 天 → 未来 30 天）、回放速度、单程光行时、距地/距日距离、相对太阳速度、任务里程碑与来源。
@@ -52,8 +56,8 @@ npm run dev          # http://localhost:5173
 
 - **前端**：Vite 8 + React 19 + TypeScript 6；Zustand 状态管理；Canvas 2D + d3-zoom（2D）；Three.js + React Three Fiber + drei（3D，懒加载分包）；zod 运行时校验。
 - **数据管线**：Node/TypeScript（`tsx` 运行），与前端共用坐标/星历数学代码。
-- **测试**：Vitest 单元测试（50 个）；Playwright 端到端测试（15 个，覆盖 2D/3D、按需 3D 模型与控制条/详情面板“近看”、时间控制、无星历状态、近似轨道标注、移动端、WebGL 降级）。
-- **字体与素材**：Space Grotesk / JetBrains Mono（OFL，随包自托管）、系统中文无衬线字体；行星与月球纹理来自 Solar System Scope（CC BY 4.0）与 NASA New Horizons（冥王星），3D 探测器模型来自 NASA 3D Resources（首批 5 套，经离线减面、压缩与降饱和），均位于 `public/` 并随站点本地打包，不依赖外部图片或 CDN；星空、探测器符号与太阳光晕为程序绘制。模型署名见 [`public/models/CREDITS.md`](public/models/CREDITS.md)。
+- **测试**：Vitest 单元测试（51 个）；Playwright 端到端测试（17 个，覆盖 2D/3D、按需 3D 模型与控制条/详情面板“近看”、近似轨道模型保留 `≈`/虚线提示、月球模型只在“地月系”显示并提供切换、时间控制、无星历状态、移动端、WebGL 降级）。
+- **字体与素材**：Space Grotesk / JetBrains Mono（OFL，随包自托管）、系统中文无衬线字体；行星与月球纹理来自 Solar System Scope（CC BY 4.0）与 NASA New Horizons（冥王星），3D 探测器模型来自 NASA 3D Resources 与 NASA VTAD（14 套，经离线减面、压缩与降饱和），均位于 `public/` 并随站点本地打包，不依赖外部图片或 CDN；星空、探测器符号与太阳光晕为程序绘制。模型署名见 [`public/models/CREDITS.md`](public/models/CREDITS.md)。
 
 ## 项目结构
 
@@ -78,14 +82,14 @@ src/
     Solar3D.tsx                Three.js 场景 + DOM 标签/探测器覆盖层 + 两遍渲染与“近看”镜头
     solar/BodyMeshes.tsx       3D 纹理行星、太阳光晕、土星环、地球云层与大气、地月系统
     solar/ProbeModels.tsx      选中探测器的按需 3D 模型、调色/朝向/自转与本地程序化环境光
-scripts/probe-models/         首批 3D 模型的一次性离线加工脚本与说明（不参与运行时/CI）
+scripts/probe-models/         3D 模型的一次性离线加工脚本与说明（不参与运行时/CI）
 src/styles/global.css
 tests/
   unit/                        Vitest（天文数学、Horizons 解析、场景、基线数据、天体/模型元数据、近似轨道模型）
   e2e/                         Playwright
   fixtures/                    真实 Horizons 响应样例（解析器测试）
 public/textures/               本地纹理与 CREDITS.md（Solar System Scope CC BY 4.0 + NASA 冥王星地图）
-public/models/probes/          5 套本地 3D 模型 GLB（Voyager/Juno/JWST/Parker/OSIRIS-REx）
+public/models/probes/          14 套本地 3D 模型 GLB（Voyager/Juno/JWST/Parker/OSIRIS/Europa/Perseverance/Curiosity/MRO/LRO/ACE/Wind/DSCOVR/STEREO）
 public/models/CREDITS.md       3D 模型来源、署名、改动与许可说明
 public/data/                   生成的基线数据（manifest、snapshot、tracks）
 .github/workflows/ci-deploy.yml  校验（含 E2E）+ 定时刷新数据 + 部署 Cloudflare Pages
@@ -123,8 +127,8 @@ npm run data:plan -- --now=2026-12-24T20:00:00Z   # 写出 .cache/queries.json �
 ## 测试
 
 ```bash
-npm test             # Vitest：50 个单元测试
-npm run test:e2e     # 构建 + Playwright：15 个浏览器测试（需要可用浏览器）
+npm test             # Vitest：51 个单元测试
+npm run test:e2e     # 构建 + Playwright：17 个浏览器测试（需要可用浏览器）
 ```
 
 - 本地 Windows：`playwright.config.ts` 自动使用系统自带的 **Microsoft Edge**（`channel: 'msedge'`），无需下载 Chromium。
@@ -181,11 +185,11 @@ PR 只跑 `verify`，不会部署；未配置 Cloudflare 凭据时，工作流�
 - 科普/展示工具，**不可用于导航、测控或轨道安全分析**。
 - 不接入实时遥测；未来位置是星历预测。
 - 太阳系视图中天体和探测器尺寸经过放大；压缩视图只压缩画面，距离读数始终为真实值。纹理来自公开行星地图，不代表实时云层或光照。
-- **3D 模型是展示用道具**：仅 3D 视图中被选中的首批 6 个任务显示模型（GLB 按需加载），其余 33 个任务与 2D 视图保持线描符号；模型经减面、贴图压缩与降饱和，尺寸放大，不代表工程构型或真实比例，也不保证与最新任务状态同步。
+- **3D 模型是展示用道具**：仅 3D 视图中被选中的已建模任务（15 个任务 / 14 套 GLB，按需加载）显示模型，其余 24 个任务与 2D 视图保持线描符号；LRO 模型只在地月系视图显示；近似轨道模型仍以 `≈` 与虚线光晕标注。模型经减面、贴图压缩与降饱和，尺寸放大，不代表工程构型或真实比例，也不保证与最新任务状态同步。
 - **近似轨道不是星历**：`orbit_mode: approx` 的任务使用两体根数、L1/L2 点或表面位置近似，位置误差可能很大（尤其天问二号的相位、天问一号/月船二号的轨道取向与相位），仅用于展示任务大致所在区域；界面以虚线图标、`≈` 与“近似轨道”明确标注。
 - 行星参考轨道来自 J2000 平均轨道根数，仅作参照；位置与轨迹才来自星历。
 - 中国探测器（嫦娥、天问等）目前没有可用的公开实时星历，未收录；没有用模拟位置补位。完整名单与排除原因见 [DATA.md](./DATA.md)。
 
 ## 使用与署名
 
-星历与任务信息来源：NASA/JPL-Caltech（JPL Horizons System）、NASA Science、ESA、JAXA、KARI 等，详见各任务详情面板。本项目与 NASA/JPL 或任何航天机构无隶属或背书关系，不使用机构标志。代码以 [MIT 许可](./LICENSE)发布；星历数据、模型、纹理与字体沿用各自来源的署名与许可，详见 [DATA.md](./DATA.md)、[public/models/CREDITS.md](public/models/CREDITS.md) 与 [public/textures/CREDITS.md](public/textures/CREDITS.md)。
+星历与任务信息来源：NASA/JPL-Caltech（JPL Horizons System）、NASA Science、ESA、JAXA、KARI 等，详见各任务详情面板。本项目与 NASA/JPL 或任何航天机构无隶属或背书关系，不使用机构标志。代码以 [MIT 许可](./LICENSE)发布；星历数据、模型、纹理与字体沿用各自来源的署名与许可，详见 [DATA.md](./DATA.md)、[public/models/CREDITS.md](public/models/CREDITS.md) 与 [public/textures/CREDITS.md](public/textures/CREDITS.md)（3D 模型还包括 NASA VTAD 制作的内容）。

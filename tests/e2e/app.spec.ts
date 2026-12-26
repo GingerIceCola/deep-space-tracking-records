@@ -213,12 +213,12 @@ test('shows a 3D model only for the selected modeled probe, with an opt-in close
   expect(errors).toEqual([]);
 });
 
-test('marks approximate-orbit missions clearly in list, detail, 2D and 3D', async ({ page }) => {
-  await page.goto('/?sel=perseverance');
-  await expect(page.locator('.detail-title')).toHaveText('毅力号火星车');
+test('marks unmodeled approximate-orbit missions with a dashed glyph in list, detail, 2D and 3D', async ({ page }) => {
+  await page.goto('/?sel=soho');
+  await expect(page.locator('.detail-title')).toHaveText('太阳和日球层天文台');
   await expect(page.locator('.now-card .mode-chip')).toHaveText('近似轨道');
   await expect(page.locator('.now-card .mode-chip')).toHaveClass(/is-approx/);
-  await expect(page.locator('.detail-datanote.orbit-note')).toContainText('火星中心');
+  await expect(page.locator('.detail-datanote.orbit-note')).toContainText('日地 L1 点');
   await expect(page.locator('.detail-section.coverage-section')).toContainText('近似外推');
   const row = page.locator('.mission-row.is-selected');
   await expect(row).toContainText('近似');
@@ -227,10 +227,31 @@ test('marks approximate-orbit missions clearly in list, detail, 2D and 3D', asyn
   await page.getByRole('button', { name: /3D 轨道图/ }).click();
   await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
   const marker = page.locator('.m3-probe.is-sel');
-  await expect(marker).toHaveAttribute('title', '毅力号', { timeout: 15_000 });
+  await expect(marker).toHaveAttribute('title', 'SOHO', { timeout: 15_000 });
   await expect(marker).toHaveClass(/is-approx/);
   await expect(marker.locator('.m3-glyph')).toHaveAttribute('stroke-dasharray', '2.4 2');
+  await expect(marker.locator('.m3-label')).toContainText('≈ SOHO');
+});
+
+test('shows a modeled approximate-orbit mission as a 3D model with an approximate cue', async ({ page }) => {
+  const modelRequests: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/models/probes/')) modelRequests.push(r.url().split('/').pop() ?? r.url());
+  });
+  await page.goto('/?view=3d&sel=perseverance');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  const marker = page.locator('.m3-probe.is-sel.has-model');
+  await expect(marker).toHaveAttribute('title', '毅力号', { timeout: 15_000 });
+  await expect(marker).toHaveClass(/is-approx/);
+  await expect(marker.locator('.m3-glyph')).toHaveCount(0);
   await expect(marker.locator('.m3-label')).toContainText('≈ 毅力号');
+  await expect(marker.locator('.m3-halo')).toHaveCSS('border-style', 'dashed');
+  expect(modelRequests).toEqual(['perseverance.glb']);
+
+  const near = page.locator('.view3d-controls button', { hasText: '近看' });
+  await expect(near).toBeEnabled();
+  await near.click();
+  await expect(page.locator('.view3d')).toHaveAttribute('data-inspect', 'perseverance');
 });
 
 test('shows approximate lunar missions in the Earth–Moon frame', async ({ page }) => {
@@ -263,9 +284,36 @@ test('opens the Earth–Moon frame, selects LRO, and renders it in 2D and 3D', a
   await page.getByRole('button', { name: /3D 轨道图/ }).click();
   await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.m3-probe.is-sel')).toHaveAttribute('title', 'LRO', { timeout: 15_000 });
+  await expect(page.locator('.m3-probe.is-sel.has-model')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.mk-local.moon')).toContainText('月球', { timeout: 15_000 });
   await expect(page.locator('.mk-local.earth')).toContainText('地球');
   await expect(page.locator('.detail-title')).toHaveText('月球勘测轨道飞行器');
+});
+
+test('keeps moon models out of the solar view and switches to Earth–Moon on request', async ({ page }) => {
+  const modelRequests: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/models/probes/')) modelRequests.push(r.url().split('/').pop() ?? r.url());
+  });
+  await page.goto('/?view=3d&sel=lro');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  const marker = page.locator('.m3-probe.is-sel');
+  await expect(marker).toHaveAttribute('title', 'LRO', { timeout: 15_000 });
+  await expect(marker).not.toHaveClass(/has-model/);
+  await expect(marker.locator('.m3-glyph')).toBeVisible();
+  await expect(page.locator('.view3d-controls button', { hasText: '近看' })).toBeDisabled();
+  const switchBtn = page.locator('.detail-model-btn');
+  await expect(switchBtn).toHaveText(/切到地月系看 3D 模型/);
+  await page.waitForTimeout(600);
+  expect(modelRequests).toEqual([]);
+
+  await switchBtn.click();
+  await expect(page.locator('.app')).toHaveClass(/frame-earth-moon/);
+  await expect(page.locator('.view3d')).toHaveAttribute('data-earth-moon', 'true');
+  await expect(page.locator('.m3-probe.is-sel.has-model')).toHaveAttribute('title', 'LRO', { timeout: 15_000 });
+  await expect.poll(() => modelRequests).toEqual(['lro.glb']);
+  await expect(page.locator('.view3d-controls button', { hasText: '近看' })).toBeEnabled();
+  await expect(page.locator('.detail-model-btn')).toHaveText(/近看 3D 模型/);
 });
 
 test('scrubs into the future, marks it as prediction, plays, and returns to live', async ({ page }) => {

@@ -8,6 +8,7 @@ import {
   probeAimDirection,
   probeAttitudeQuaternion,
   probeModelFor,
+  probeModelSupportsFrame,
   probeModelWorldSize,
   type ProbeModelSpec,
 } from '../../lib/probeModels';
@@ -166,7 +167,8 @@ export default function ProbeModels({
 }: ProbeModelsProps) {
   const missionId = item?.state.mission.id ?? null;
   const spec = missionId ? probeModelFor(missionId) : null;
-  const url = spec?.url ?? null;
+  // Some models make sense only in one frame (lunar probes), so never fetch them elsewhere.
+  const url = spec && probeModelSupportsFrame(spec, frame) ? spec.url : null;
   const [loaded, setLoaded] = useState<{ url: string; asset: PreparedAsset } | null>(null);
 
   useEffect(() => {

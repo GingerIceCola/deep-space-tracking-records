@@ -8,6 +8,7 @@ import {
   PROBE_LAYER,
   probeAimDirection,
   probeModelFor,
+  probeModelSupportsFrame,
   probeModelWorldBounds,
   probeShowcaseViewDir,
 } from '../lib/probeModels';
@@ -872,10 +873,13 @@ export default function Solar3D(props: Props) {
   const followTarget = followSelected && selectedId ? view.probeDisplayById[selectedId] ?? null : null;
   const selectedProbe = selectedId ? view.probes.find((item) => item.state.mission.id === selectedId) : undefined;
   const selectedModel = selectedId ? probeModelFor(selectedId) : null;
+  const selectedModelInFrame = selectedModel ? probeModelSupportsFrame(selectedModel, frame) : false;
   const selectedInView = Boolean(
     selectedProbe && selectedProbe.state.available && len(selectedProbe.display) <= view.fitRadius * 1.04,
   );
-  const canInspect = Boolean(modelReadyId === selectedId && selectedModel && selectedInView);
+  const canInspect = Boolean(
+    modelReadyId === selectedId && selectedModel && selectedModelInFrame && selectedInView,
+  );
 
   const handleModelReady = useCallback((missionId: string | null) => setModelReadyId(missionId), []);
   const exitInspectToOverview = useCallback(() => {
@@ -914,7 +918,7 @@ export default function Solar3D(props: Props) {
   useEffect(() => {
     if (!inspectRequest) return;
     const { id } = inspectRequest;
-    if (selectedId !== id || !selectedModel || !selectedInView) {
+    if (selectedId !== id || !selectedModel || !selectedModelInFrame || !selectedInView) {
       clearInspectRequest();
       return;
     }
@@ -926,6 +930,7 @@ export default function Solar3D(props: Props) {
     inspectRequest,
     selectedId,
     selectedModel,
+    selectedModelInFrame,
     selectedInView,
     modelReadyId,
     inspectId,
@@ -949,11 +954,13 @@ export default function Solar3D(props: Props) {
     ? '退出模型特写，回到全景'
     : !selectedId || !selectedModel
       ? '该探测器暂无 3D 模型'
-      : !selectedInView
-        ? '当前视野内看不到该探测器'
-        : modelReadyId !== selectedId
-          ? '正在载入 3D 模型…'
-          : '飞到所选探测器的 3D 模型特写';
+      : !selectedModelInFrame
+        ? '切到地月系后可近看 3D 模型'
+        : !selectedInView
+          ? '当前视野内看不到该探测器'
+          : modelReadyId !== selectedId
+            ? '正在载入 3D 模型…'
+            : '飞到所选探测器的 3D 模型特写';
 
   if (!webgl) {
     return (

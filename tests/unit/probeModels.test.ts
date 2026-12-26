@@ -8,6 +8,7 @@ import {
   probeAimDirection,
   probeAttitudeQuaternion,
   probeModelFor,
+  probeModelSupportsFrame,
   probeModelWorldBounds,
   probeModelWorldSize,
   probeShowcaseViewDir,
@@ -17,6 +18,24 @@ const publicDir = path.resolve(process.cwd(), 'public');
 const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, 'data/manifest.json'), 'utf8')) as {
   missions: Array<{ id: string; orbitMode?: string }>;
 };
+const MODELED_MISSION_IDS = [
+  'ace',
+  'curiosity',
+  'dscovr',
+  'europa-clipper',
+  'juno',
+  'jwst',
+  'lro',
+  'mro',
+  'osiris-apex',
+  'parker-solar-probe',
+  'perseverance',
+  'stereo-a',
+  'voyager-1',
+  'voyager-2',
+  'wind',
+];
+const EARTH_MOON_ONLY = ['lro'];
 
 function glbJson(file: string): { extensionsUsed?: string[]; extensionsRequired?: string[] } {
   const buf = fs.readFileSync(file);
@@ -30,32 +49,43 @@ function rotated(q: [number, number, number, number], v: [number, number, number
 }
 
 describe('probe model registry', () => {
-  it('maps only real, active Horizons missions from the catalog', () => {
+  it('maps only real in-service catalog missions, including approximate-orbit ones', () => {
     const byId = new Map(manifest.missions.map((m) => [m.id, m]));
+    expect(Object.keys(PROBE_MODELS).sort()).toEqual(MODELED_MISSION_IDS);
     for (const id of Object.keys(PROBE_MODELS)) {
       const mission = byId.get(id);
       expect(mission, `unknown mission ${id}`).toBeDefined();
-      expect(mission?.orbitMode ?? 'horizons').toBe('horizons');
+      expect(['horizons', 'approx']).toContain(mission?.orbitMode ?? 'horizons');
       expect(probeModelFor(id)).not.toBeNull();
     }
     expect(probeModelFor('new-horizons')).toBeNull();
+    expect(probeModelFor('imap')).toBeNull();
   });
 
-  it('reuses one Voyager asset for both probes and ships five unique local GLBs', () => {
+  it('reuses one Voyager asset for both probes and ships fourteen unique local GLBs', () => {
     expect(PROBE_MODELS['voyager-1'].url).toBe(PROBE_MODELS['voyager-2'].url);
-    expect(PROBE_MODEL_URLS).toHaveLength(5);
+    expect(PROBE_MODEL_URLS).toHaveLength(14);
     for (const url of PROBE_MODEL_URLS) {
       expect(url).toMatch(/^\/models\/probes\/[\w-]+\.glb$/);
       const file = path.join(publicDir, url.replace(/^\/+/, ''));
       expect(fs.existsSync(file), `missing model ${url}`).toBe(true);
       const bytes = fs.statSync(file).size;
+      // DSCOVR is a tiny colour-only model; Europa Clipper is the heaviest allowed.
       expect(bytes).toBeGreaterThan(100_000);
-      expect(bytes).toBeLessThan(1_600_000);
+      expect(bytes).toBeLessThan(2_200_000);
       const gltf = glbJson(file);
       // No Draco/KTX2/WebP extensions: the browser must not need a decoder or CDN.
       expect(gltf.extensionsRequired ?? []).not.toContain('KHR_draco_mesh_compression');
       expect(gltf.extensionsRequired ?? []).not.toContain('KHR_texture_basisu');
       expect((gltf.extensionsUsed ?? []).filter((e) => e !== 'KHR_mesh_quantization')).toEqual([]);
+    }
+  });
+
+  it('keeps moon-only models out of the solar frame', () => {
+    for (const id of Object.keys(PROBE_MODELS)) {
+      const spec = probeModelFor(id)!;
+      expect(probeModelSupportsFrame(spec, 'solar'), id).toBe(!EARTH_MOON_ONLY.includes(id));
+      expect(probeModelSupportsFrame(spec, 'earthMoon'), id).toBe(true);
     }
   });
 

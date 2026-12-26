@@ -10,7 +10,21 @@ import type { FrameKind } from './scene';
  * selected mission ever draws its model in 3D; every other mission — and the
  * whole 2D map — keeps the existing line glyph.
  */
-export type ProbeModelAsset = 'voyager' | 'juno' | 'jwst' | 'parker' | 'osiris';
+export type ProbeModelAsset =
+  | 'voyager'
+  | 'juno'
+  | 'jwst'
+  | 'parker'
+  | 'osiris'
+  | 'europa'
+  | 'perseverance'
+  | 'curiosity'
+  | 'mro'
+  | 'lro'
+  | 'ace'
+  | 'wind'
+  | 'dscovr'
+  | 'stereo';
 
 export type ProbeModelAim = 'earth' | 'sun';
 
@@ -31,6 +45,8 @@ export interface ProbeModelSpec {
   showcase: Vec3;
   /** Distance multiplier for that close-up (smaller = tighter framing). */
   closeup: number;
+  /** Views in which the model replaces the glyph (default: both). */
+  frames?: FrameKind[];
 }
 
 /** Render layer used for probes so they stay in front of the exaggerated planets. */
@@ -42,6 +58,15 @@ export const PROBE_MODEL_CREDITS: Record<ProbeModelAsset, string> = {
   jwst: 'NASA/Christopher R. Meaney',
   parker: 'NASA/Matthew J. Garcia',
   osiris: 'NASA/Christopher R. Meaney',
+  europa: 'NASA Visualization Technology Applications and Development (VTAD)',
+  perseverance: 'NASA Visualization Technology Applications and Development (VTAD)',
+  curiosity: 'NASA Visualization Technology Applications and Development (VTAD)',
+  mro: 'NASA/JPL-Caltech',
+  lro: 'NASA/Christopher R. Meaney',
+  ace: 'NASA/Christopher R. Meaney',
+  wind: 'NASA/Christopher R. Meaney',
+  dscovr: 'NASA 3D Resources',
+  stereo: 'NASA 3D Resources',
 };
 
 const MODEL_FILES: Record<ProbeModelAsset, string> = {
@@ -50,11 +75,28 @@ const MODEL_FILES: Record<ProbeModelAsset, string> = {
   jwst: 'jwst.glb',
   parker: 'parker.glb',
   osiris: 'osiris-rex.glb',
+  europa: 'europa-clipper.glb',
+  perseverance: 'perseverance.glb',
+  curiosity: 'curiosity.glb',
+  mro: 'mro.glb',
+  lro: 'lro.glb',
+  ace: 'ace.glb',
+  wind: 'wind.glb',
+  dscovr: 'dscovr.glb',
+  stereo: 'stereo-a.glb',
 };
 
 function model(
   asset: ProbeModelAsset,
-  opts: { size: number; bounds: number; aim: ProbeModelAim; showcase: Vec3; closeup: number; spin?: number },
+  opts: {
+    size: number;
+    bounds: number;
+    aim: ProbeModelAim;
+    showcase: Vec3;
+    closeup: number;
+    spin?: number;
+    frames?: FrameKind[];
+  },
 ): ProbeModelSpec {
   return { asset, url: `/models/probes/${MODEL_FILES[asset]}`, ...opts };
 }
@@ -86,7 +128,42 @@ export const PROBE_MODELS: Readonly<Record<string, ProbeModelSpec>> = {
   'osiris-apex': model('osiris', {
     size: 0.04, bounds: 0.96, aim: 'earth', showcase: [0.55, 0.4, 0.73], closeup: 0.95,
   }),
+  // ---- Second batch: NASA 3D Resources + VTAD ----
+  'europa-clipper': model('europa', {
+    size: 0.04, bounds: 0.98, aim: 'sun', showcase: [0.4, 0.35, 0.85], closeup: 0.95,
+  }),
+  perseverance: model('perseverance', {
+    size: 0.034, bounds: 0.943, aim: 'sun', showcase: [0.55, 0.35, 0.76], closeup: 0.92,
+  }),
+  curiosity: model('curiosity', {
+    size: 0.034, bounds: 0.939, aim: 'sun', showcase: [0.55, 0.35, 0.76], closeup: 0.92,
+  }),
+  mro: model('mro', {
+    size: 0.04, bounds: 1.04, aim: 'earth', showcase: [0.45, 0.35, 0.82], closeup: 0.9,
+  }),
+  lro: model('lro', {
+    // The Moon is only drawn in the Earth–Moon frame; keep this model there so it
+    // never appears to sit beside Earth in the solar view.
+    size: 0.018, bounds: 1.142, aim: 'earth', showcase: [0.55, 0.35, 0.76], closeup: 0.9,
+    frames: ['earthMoon'],
+  }),
+  ace: model('ace', {
+    size: 0.045, bounds: 1.56, aim: 'sun', spin: 0.12, showcase: [0.45, 0.35, 0.82], closeup: 0.78,
+  }),
+  wind: model('wind', {
+    size: 0.034, bounds: 1.847, aim: 'sun', showcase: [0.45, 0.35, 0.82], closeup: 0.36,
+  }),
+  dscovr: model('dscovr', {
+    size: 0.04, bounds: 0.955, aim: 'earth', showcase: [0.45, 0.35, 0.82], closeup: 0.9,
+  }),
+  'stereo-a': model('stereo', {
+    size: 0.04, bounds: 1.947, aim: 'sun', showcase: [0.45, 0.35, 0.82], closeup: 0.7,
+  }),
 };
+
+export function probeModelSupportsFrame(spec: ProbeModelSpec, frame: FrameKind): boolean {
+  return !spec.frames || spec.frames.includes(frame);
+}
 
 export const PROBE_MODEL_URLS: readonly string[] = Array.from(
   new Set(Object.values(PROBE_MODELS).map((spec) => spec.url)),

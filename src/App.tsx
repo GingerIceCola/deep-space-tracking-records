@@ -12,7 +12,7 @@ import { AU_KM, EARTH_MOON_VIEW_RADIUS_KM, clamp, seriesCoverage } from './lib/a
 import { ALL_CATEGORIES } from './lib/catalogMeta';
 import { loadSiteData, type SiteData } from './lib/data';
 import { formatDate, formatRelativeAge } from './lib/format';
-import { probeModelFor } from './lib/probeModels';
+import { probeModelFor, probeModelSupportsFrame } from './lib/probeModels';
 import {
   computeSnapshot,
   filterMissions,
@@ -217,17 +217,31 @@ function Site({ data }: { data: SiteData }) {
   const show3dNotice =
     view === '3d' && !!selectedMission && !!selectedProbe?.available && (outsideEarthMoon || outsideInner) && !followSelected;
 
+  const selectedModel = selectedMission ? probeModelFor(selectedMission.id) : null;
+  const selectedModelInFrame = selectedModel ? probeModelSupportsFrame(selectedModel, frame) : false;
   const canInspectModel = Boolean(
     view === '3d' &&
       selectedMission &&
       selectedProbe?.available &&
       !outsideEarthMoon &&
       !outsideInner &&
-      probeModelFor(selectedMission.id),
+      selectedModel &&
+      selectedModelInFrame,
+  );
+  // Moon-only models stay as glyphs in the solar view; offer the one-click frame switch instead.
+  const modelNeedsEarthMoon = Boolean(
+    view === '3d' &&
+      selectedMission &&
+      selectedProbe?.available &&
+      selectedModel &&
+      !selectedModelInFrame &&
+      frame !== 'earthMoon' &&
+      probeModelSupportsFrame(selectedModel, 'earthMoon'),
   );
   const handleInspectModel = useCallback(() => {
     if (selectedId) requestInspect(selectedId);
   }, [requestInspect, selectedId]);
+  const handleSwitchEarthMoon = useCallback(() => setFrame('earthMoon'), [setFrame]);
 
   return (
     <div
@@ -293,10 +307,12 @@ function Site({ data }: { data: SiteData }) {
             frame={frame}
             preset={preset}
             canInspectModel={canInspectModel}
+            modelNeedsEarthMoon={modelNeedsEarthMoon}
             inspecting={inspecting}
             onPickTwin={handlePick}
             onShowInView={handleShowInView}
             onInspectModel={handleInspectModel}
+            onSwitchEarthMoon={handleSwitchEarthMoon}
             onOpenAbout={openAbout}
           />
         )}

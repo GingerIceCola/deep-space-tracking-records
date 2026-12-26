@@ -24,10 +24,12 @@ interface Props {
   frame: FrameKind;
   preset: PresetKind;
   canInspectModel?: boolean;
+  modelNeedsEarthMoon?: boolean;
   inspecting?: boolean;
   onPickTwin: (id: string) => void;
   onShowInView: () => void;
   onInspectModel?: () => void;
+  onSwitchEarthMoon?: () => void;
   onOpenAbout: () => void;
 }
 
@@ -43,10 +45,12 @@ export default function MissionDetail({
   frame,
   preset,
   canInspectModel = false,
+  modelNeedsEarthMoon = false,
   inspecting = false,
   onPickTwin,
   onShowInView,
   onInspectModel,
+  onSwitchEarthMoon,
   onOpenAbout,
 }: Props) {
   const selectMission = useAppStore((s) => s.selectMission);
@@ -124,13 +128,19 @@ export default function MissionDetail({
             {mission.agency} <span className="dot-sep" aria-hidden="true">·</span> 发射 {mission.launchDate}
             <span className="dot-sep" aria-hidden="true">·</span> 目标 {mission.targetZh}
           </p>
-          {canInspectModel && onInspectModel && (
+          {(modelNeedsEarthMoon && onSwitchEarthMoon) || (canInspectModel && onInspectModel) ? (
             <button
               type="button"
-              className={`detail-model-btn ${inspecting ? 'is-active' : ''}`}
-              aria-pressed={inspecting}
-              onClick={onInspectModel}
-              title={inspecting ? '退出模型特写，回到全景' : '在 3D 视图中飞到这颗探测器的模型特写'}
+              className={`detail-model-btn ${!modelNeedsEarthMoon && inspecting ? 'is-active' : ''}`}
+              aria-pressed={modelNeedsEarthMoon ? undefined : inspecting}
+              onClick={modelNeedsEarthMoon ? onSwitchEarthMoon : onInspectModel}
+              title={
+                modelNeedsEarthMoon
+                  ? '切到地月系查看这颗探测器的 3D 模型'
+                  : inspecting
+                    ? '退出模型特写，回到全景'
+                    : '在 3D 视图中飞到这颗探测器的模型特写'
+              }
             >
               <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
                 <path
@@ -143,9 +153,13 @@ export default function MissionDetail({
                 />
                 <circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.4" />
               </svg>
-              {inspecting ? '退出模型特写' : '近看 3D 模型'}
+              {modelNeedsEarthMoon
+                ? '切到地月系看 3D 模型'
+                : inspecting
+                  ? '退出模型特写'
+                  : '近看 3D 模型'}
             </button>
-          )}
+          ) : null}
         </header>
 
         <section className={`now-card ${available ? '' : 'is-missing'}`} aria-label="当前位置">
