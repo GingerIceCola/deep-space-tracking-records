@@ -86,6 +86,26 @@ function webglSupported(): boolean {
   }
 }
 
+/**
+ * Headless CI runners and GPU-less machines render WebGL in software (SwiftShader/llvmpipe).
+ * Detect that so the scene can drop costly shaders and resolution and stay interactive.
+ */
+function detectSoftwareRenderer(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    const gl = (c.getContext('webgl2') || c.getContext('webgl')) as WebGL2RenderingContext | null;
+    if (!gl) return false;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = dbg
+      ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
+      : String(gl.getParameter(gl.RENDERER));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /swiftshader|llvmpipe|softpipe|software/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
 const ACCENT = '#4ca6ff';
 const TRAIL = '#8e8e98';
 const TRAIL_HOVER = '#d1d1d6';
@@ -217,6 +237,7 @@ interface CloseupBackdropProps {
   earthDirection: [number, number, number];
   earthTextures: Record<string, THREE.Texture>;
   earthDetail?: PlanetDetailMaps;
+  lite?: boolean;
 }
 
 /**
@@ -232,6 +253,7 @@ function CloseupBackdrop({
   earthDirection,
   earthTextures,
   earthDetail,
+  lite = false,
 }: CloseupBackdropProps) {
   const { camera, size } = useThree();
   const earthRef = useRef<THREE.Group>(null);
@@ -303,6 +325,7 @@ function CloseupBackdrop({
           detail={earthDetail}
           sunDir={sunDirection}
           forceFallback={!earthTextures[BODY_VISUALS.earth.texture]}
+          lite={lite}
         />
       </group>
       <sprite ref={sunRef}>
@@ -631,6 +654,8 @@ interface SceneContentProps extends Omit<Props, 'frame' | 'preset' | 'scaleMode'
   safeShift: MapSafeShift;
   zoomRatioRef: { current: number };
   onModelReady: (missionId: string | null) => void;
+  /** Software WebGL fallback: lighter shading/materials and lower render resolution. */
+  softwareGL: boolean;
 }
 
 function SceneContent(props: SceneContentProps) {
@@ -658,12 +683,13 @@ function SceneContent(props: SceneContentProps) {
     safeShift,
     zoomRatioRef,
     onModelReady,
+    softwareGL,
   } = props;
   const atEarthMoon = frame === 'earthMoon';
   const isolated = inspectId !== null;
   const compressed = view.compressed;
   const texIds = useMemo(() => textureIdsForFrame(frame, preset, isolated), [frame, preset, isolated]);
-  const { textures, details, ready: texturesReady } = useSolarTextures(texIds);
+  const { textures, details, ready: texturesReady } = useSolarTextures(texIds, !softwareGL);
 
   const orbitLines = useMemo(
     () =>
@@ -810,6 +836,7 @@ function SceneContent(props: SceneContentProps) {
           earthDirection={inspectEarthDir}
           earthTextures={textures}
           earthDetail={details.earth}
+          lite={softwareGL}
         />
       )}
 
@@ -849,6 +876,7 @@ function SceneContent(props: SceneContentProps) {
               timeMs={time}
               textures={textures}
               details={details}
+              lite={softwareGL}
             />
           )
         ) : (
@@ -861,6 +889,7 @@ function SceneContent(props: SceneContentProps) {
               timeMs={time}
               textures={textures}
               details={details}
+              lite={softwareGL}
             />
           )
         ))}
@@ -872,6 +901,7 @@ function SceneContent(props: SceneContentProps) {
         earthPosition={toThree(view.earthDisplay)}
         sunDirection={sunDirArr}
         isolated={isolated}
+        lite={softwareGL}
         onReady={onModelReady}
       />
 
@@ -1376,6 +1406,7 @@ export default function Solar3D(props: Props) {
   const setInspecting = useAppStore((s) => s.setInspecting);
   const listOpen = useAppStore((s) => s.listOpen);
   const [webgl] = useState(() => webglSupported());
+  const [softwareGL] = useState(() => detectSoftwareRenderer());
   const [resetNonce, setResetNonce] = useState(0);
   const viewResetNonce = useAppStore((s) => s.resetNonce);
   const [modelReadyId, setModelReadyId] = useState<string | null>(null);
@@ -1543,8 +1574,8 @@ export default function Solar3D(props: Props) {
       data-inspect={inspectId ?? undefined}
     >
       <Canvas
-        dpr={[1, 1.75]}
-        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+        dpr={softwareGL ? 0.75 : [1, 1.75]}
+        gl={{ antialias: !softwareGL, alpha: true, powerPreference: 'high-performance' }}
         camera={{ fov: 40, near: 0.01, far: 1e9, position: [8, 7, 12] }}
         aria-label="三维轨道场景：可拖动旋转、缩放查看探测器与行星的立体位置"
         onCreated={({ gl }) => {
@@ -1581,6 +1612,7 @@ export default function Solar3D(props: Props) {
           onSelect={onSelect}
           onHover={onHover}
           onEnterEarthMoon={onEnterEarthMoon}
+          softwareGL={softwareGL}
         />
       </Canvas>
 

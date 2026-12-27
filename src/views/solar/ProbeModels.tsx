@@ -116,7 +116,7 @@ diffuseColor.rgb *= 0.93 + 0.14 * dstrN;`,
 }
 
 /** Applies curated overrides and material hygiene to one cloned material. */
-function tuneProbeMaterial(asset: ProbeModelAsset, m: THREE.Material): void {
+function tuneProbeMaterial(asset: ProbeModelAsset, m: THREE.Material, lite = false): void {
   if (!(m instanceof THREE.MeshStandardMaterial)) return;
   const name = (m.name || '').toLowerCase();
   const ov = probeMaterialOverride(asset, name);
@@ -130,7 +130,7 @@ function tuneProbeMaterial(asset: ProbeModelAsset, m: THREE.Material): void {
   m.depthWrite = true;
   m.alphaTest = 0;
   const smoothOptical = /mirror|reflector|gold-nofoil/.test(name);
-  if (!m.map && !m.normalMap && !m.roughnessMap && !smoothOptical) applyMicroSurface(m);
+  if (!lite && !m.map && !m.normalMap && !m.roughnessMap && !smoothOptical) applyMicroSurface(m);
 }
 
 function loadAsset(url: string): Promise<PreparedAsset> {
@@ -158,10 +158,11 @@ interface SelectedProbeModelProps {
   position: [number, number, number];
   aimDir: [number, number, number];
   fitRadius: number;
+  lite?: boolean;
 }
 
 /** The single visible 3D model: always the currently selected probe. */
-function SelectedProbeModel({ spec, template, position, aimDir, fitRadius }: SelectedProbeModelProps) {
+function SelectedProbeModel({ spec, template, position, aimDir, fitRadius, lite = false }: SelectedProbeModelProps) {
   const groupRef = useRef<THREE.Group>(null);
   const scale = probeModelWorldSize(fitRadius, spec, 'selected');
 
@@ -174,14 +175,14 @@ function SelectedProbeModel({ spec, template, position, aimDir, fitRadius }: Sel
       const src = Array.isArray(obj.material) ? obj.material : [obj.material];
       const mats = src.map((m) => {
         const c = m.clone();
-        tuneProbeMaterial(spec.asset, c);
+        tuneProbeMaterial(spec.asset, c, lite);
         return c;
       });
       obj.material = Array.isArray(obj.material) ? mats : mats[0];
       cloned.push(...mats);
     });
     return { object: clone, materials: cloned };
-  }, [template, spec.asset]);
+  }, [template, spec.asset, lite]);
 
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
 
@@ -270,6 +271,8 @@ interface ProbeModelsProps {
   sunDirection: [number, number, number];
   /** True in model close-up: bodies are hidden, so the model brings its own key light. */
   isolated?: boolean;
+  /** Software WebGL fallback: cheap environment capture and no procedural micro shaders. */
+  lite?: boolean;
   /** Reports the mission id whose model is on screen, or null while loading/failed/absent. */
   onReady: (missionId: string | null) => void;
 }
@@ -286,6 +289,7 @@ export default function ProbeModels({
   earthPosition,
   sunDirection,
   isolated = false,
+  lite = false,
   onReady,
 }: ProbeModelsProps) {
   const missionId = item?.state.mission.id ?? null;
@@ -353,7 +357,7 @@ export default function ProbeModels({
       {/* Procedural reflections aligned with the actual Sun and Earth: no HDR, no network. */}
       <Environment
         key={`env-${missionId}`}
-        resolution={256}
+        resolution={lite ? 32 : 256}
         frames={1}
         environmentIntensity={isolated ? 1.0 : 0.72}
       >
@@ -424,6 +428,7 @@ export default function ProbeModels({
         position={position}
         aimDir={aimDir}
         fitRadius={fitRadius}
+        lite={lite}
       />
     </>
   );

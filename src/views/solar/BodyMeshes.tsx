@@ -107,7 +107,7 @@ function deriveDetails(
  * Builds Three.js textures from the shared, locally bundled images, plus
  * lightweight normal/roughness detail maps derived from the same pixels.
  */
-export function useSolarTextures(ids: string[]): {
+export function useSolarTextures(ids: string[], detailed = true): {
   textures: Record<string, THREE.Texture>;
   details: Record<string, PlanetDetailMaps>;
   ready: boolean;
@@ -137,6 +137,8 @@ export function useSolarTextures(ids: string[]): {
 
   const details = useMemo(() => {
     const map: Record<string, PlanetDetailMaps> = {};
+    // Software WebGL (headless CI, GPU-less machines) skips derived maps entirely.
+    if (!detailed) return map;
     for (const id of idsKey ? idsKey.split('|') : []) {
       const v = BODY_VISUALS[id];
       if (!v) continue;
@@ -147,7 +149,7 @@ export function useSolarTextures(ids: string[]): {
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, idsKey, compact, maxAnisotropy]);
+  }, [version, idsKey, compact, maxAnisotropy, detailed]);
 
   useEffect(
     () => () => {
@@ -302,7 +304,8 @@ const RING_FRAG = /* glsl */ `
       float r2 = vRadius * vRadius;
       shadow = mix(0.1, 1.0, smoothstep(r2 * 0.94, r2 * 1.08, d2));
     }
-    vec3 col = tex.rgb * vec3(1.0, 0.965, 0.91) * light * shadow;    gl_FragColor = vec4(col, tex.a * uOpacity);
+    vec3 col = tex.rgb * vec3(1.0, 0.965, 0.91) * light * shadow;
+    gl_FragColor = vec4(col, tex.a * uOpacity);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -313,11 +316,13 @@ function RingMesh({
   texture,
   radius,
   sunDir,
+  lite = false,
 }: {
   ring: RingVisual;
   texture: THREE.Texture;
   radius: number;
   sunDir: [number, number, number];
+  lite?: boolean;
 }) {
   const geometry = useMemo(() => {
     const inner = radius * ring.inner;
@@ -350,6 +355,21 @@ function RingMesh({
   );
   uniforms.uSunDir.value.set(sunDir[0], sunDir[1], sunDir[2]).normalize();
 
+  if (lite) {
+    return (
+      <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
+        <meshBasicMaterial
+          map={texture}
+          color="#dfd3bd"
+          transparent
+          opacity={ring.opacity}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+      </mesh>
+    );
+  }
+
   return (
     <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
       <shaderMaterial
@@ -379,6 +399,8 @@ export interface PlanetBodyProps {
   /** Unit vector from the body toward the Sun, in world space. */
   sunDir: [number, number, number];
   forceFallback?: boolean;
+  /** Software WebGL fallback: Lambert shading, lower tessellation, no atmosphere pass. */
+  lite?: boolean;
 }
 
 /** The lit surface of one body (no position/obliquity wrapper). */
@@ -390,6 +412,7 @@ export function PlanetBody({
   detail,
   sunDir,
   forceFallback,
+  lite = false,
 }: PlanetBodyProps) {
   const map = forceFallback ? undefined : textures[visual.texture];
   const clouds = forceFallback || !visual.clouds ? undefined : textures[visual.clouds];
@@ -398,19 +421,27 @@ export function PlanetBody({
   const spin = spinAngle(visual, timeMs);
   const isEarth = visual.id === 'earth';
   const hasRoughnessMap = isEarth && !!detail?.roughnessMap;
+  const sphereW = lite ? 32 : 96;
+  const sphereH = lite ? 24 : 64;
 
   return (
     <>
       <mesh rotation={[0, spin, 0]}>
-        <sphereGeometry args={[radius, 96, 64]} />
+        <sphereGeometry args={[radius, sphereW, sphereH]} />
         {map ? (
-          <meshStandardMaterial
-            map={map}
-            normalMap={detail?.normalMap}
-            roughnessMap={hasRoughnessMap ? detail?.roughnessMap : undefined}
-            roughness={hasRoughnessMap ? 1 : visual.roughness ?? 0.9}
-            metalness={0}
-          />
+          lite ? (
+            <meshLambertMaterial map={map} />
+          ) : (
+            <meshStandardMaterial
+              map={map}
+              normalMap={detail?.normalMap}
+              roughnessMap={hasRoughnessMap ? detail?.roughnessMap : undefined}
+              roughness={hasRoughnessMap ? 1 : visual.roughness ?? 0.9}
+              metalness={0}
+            />
+          )
+        ) : lite ? (
+          <meshLambertMaterial color={visual.fallback} />
         ) : (
           <meshStandardMaterial color={visual.fallback} roughness={visual.roughness ?? 0.92} metalness={0} />
         )}
@@ -418,25 +449,38 @@ export function PlanetBody({
 
       {clouds && (
         <mesh rotation={[0, spin * 1.08 + 0.4, 0]}>
-          <sphereGeometry args={[radius * 1.008, 64, 48]} />
-          <meshStandardMaterial
-            map={clouds}
-            alphaMap={clouds}
-            color="#ffffff"
-            transparent
-            opacity={0.86}
-            depthWrite={false}
-            roughness={1}
-            metalness={0}
-          />
+          <sphereGeometry args={[radius * 1.008, lite ? 32 : 64, lite ? 24 : 48]} />
+          {lite ? (
+            <meshLambertMaterial
+              map={clouds}
+              alphaMap={clouds}
+              color="#ffffff"
+              transparent
+              opacity={0.86}
+              depthWrite={false}
+            />
+          ) : (
+            <meshStandardMaterial
+              map={clouds}
+              alphaMap={clouds}
+              color="#ffffff"
+              transparent
+              opacity={0.86}
+              depthWrite={false}
+              roughness={1}
+              metalness={0}
+            />
+          )}
         </mesh>
       )}
 
-      {visual.atmosphere && map && (
+      {!lite && visual.atmosphere && map && (
         <Atmosphere config={visual.atmosphere} radius={radius} sunDir={sunDir} />
       )}
 
-      {ring && ringMap && <RingMesh ring={ring} texture={ringMap} radius={radius} sunDir={sunDir} />}
+      {ring && ringMap && (
+        <RingMesh ring={ring} texture={ringMap} radius={radius} sunDir={sunDir} lite={lite} />
+      )}
     </>
   );
 }
@@ -496,11 +540,13 @@ function SunMesh({
   position,
   timeMs,
   textures,
+  lite = false,
 }: {
   radius: number;
   position: [number, number, number];
   timeMs: number;
   textures: Record<string, THREE.Texture>;
+  lite?: boolean;
 }) {
   const visual = BODY_VISUALS.sun;
   const map = textures[visual.texture];
@@ -520,14 +566,18 @@ function SunMesh({
   return (
     <group position={position}>
       <mesh rotation={[0, spin, 0]}>
-        <sphereGeometry args={[radius, 96, 64]} />
+        <sphereGeometry args={[radius, lite ? 32 : 96, lite ? 24 : 64]} />
         {map ? (
-          <shaderMaterial
-            vertexShader={SUN_VERT}
-            fragmentShader={SUN_FRAG}
-            uniforms={uniforms}
-            toneMapped={false}
-          />
+          lite ? (
+            <meshBasicMaterial map={map} toneMapped={false} />
+          ) : (
+            <shaderMaterial
+              vertexShader={SUN_VERT}
+              fragmentShader={SUN_FRAG}
+              uniforms={uniforms}
+              toneMapped={false}
+            />
+          )
         ) : (
           <meshBasicMaterial color="#f0d7a8" toneMapped={false} />
         )}
@@ -568,6 +618,7 @@ interface SolarProps {
   timeMs: number;
   textures: Record<string, THREE.Texture>;
   details: Record<string, PlanetDetailMaps>;
+  lite?: boolean;
 }
 
 /** Solar-frame bodies as real lit spheres; the Sun is at the origin. */
@@ -578,6 +629,7 @@ export function SolarBodies({
   timeMs,
   textures,
   details,
+  lite = false,
 }: SolarProps) {
   return (
     <>
@@ -596,7 +648,14 @@ export function SolarBodies({
         const radius = fitRadius * visual.vizRadius * sizeFactor;
         if (b.id === 'sun') {
           return (
-            <SunMesh key={b.id} radius={radius} position={b.position} timeMs={timeMs} textures={textures} />
+            <SunMesh
+              key={b.id}
+              radius={radius}
+              position={b.position}
+              timeMs={timeMs}
+              textures={textures}
+              lite={lite}
+            />
           );
         }
         const len = Math.hypot(b.position[0], b.position[1], b.position[2]) || 1;
@@ -615,6 +674,7 @@ export function SolarBodies({
             textures={textures}
             detail={details[b.id]}
             sunDir={sunDir}
+            lite={lite}
           />
         );
       })}
@@ -629,6 +689,7 @@ interface EarthMoonProps {
   timeMs: number;
   textures: Record<string, THREE.Texture>;
   details: Record<string, PlanetDetailMaps>;
+  lite?: boolean;
 }
 
 /** Earth–Moon frame: textured Earth at the origin and a textured Moon. */
@@ -639,6 +700,7 @@ export function EarthMoonBodies({
   timeMs,
   textures,
   details,
+  lite = false,
 }: EarthMoonProps) {
   const earthV = BODY_VISUALS.earth;
   const moonV = BODY_VISUALS.moon;
@@ -664,6 +726,7 @@ export function EarthMoonBodies({
         textures={textures}
         detail={details.earth}
         sunDir={sunDir}
+        lite={lite}
       />
       <PlanetMesh
         visual={moonV}
@@ -673,6 +736,7 @@ export function EarthMoonBodies({
         textures={textures}
         detail={details.moon}
         sunDir={sunDir}
+        lite={lite}
       />
     </>
   );
