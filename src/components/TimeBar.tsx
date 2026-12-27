@@ -2,6 +2,7 @@ import { clamp } from '../lib/astro';
 import { formatDate, formatShortDate, formatTime } from '../lib/format';
 import type { CatalogWindow } from '../lib/schema';
 import { useAppStore } from '../store/useAppStore';
+import Popover from './Popover';
 
 interface Props {
   windowRange: CatalogWindow;
@@ -12,6 +13,7 @@ interface Props {
 }
 
 const SPEEDS = [0.25, 1, 3, 7];
+const MID_TICKS = [0.25, 0.5, 0.75];
 
 function speedLabel(daysPerSecond: number): string {
   if (daysPerSecond < 1) return '6 小时/秒';
@@ -35,19 +37,18 @@ export default function TimeBar({ windowRange, time, nowMs, expired, staleMessag
   const nowFrac = clamp((nowMs - start) / span, 0, 1);
 
   const isFuture = time > nowMs + 60_000;
+  const showMode = playing || !isLive || expired;
   const modeLabel = playing
     ? '回放中'
-    : isLive && !expired
-      ? '实时走时'
-      : expired && isLive
-        ? '窗口末端'
-        : isFuture
-          ? '未来预测'
-          : '历史回看';
+    : expired && isLive
+      ? '窗口末端'
+      : isFuture
+        ? '未来预测'
+        : '历史回看';
   const modeClass = playing
     ? 'is-future'
-    : isLive && !expired
-      ? 'is-live'
+    : isLive && expired
+      ? 'is-past'
       : isFuture
         ? 'is-future'
         : 'is-past';
@@ -61,14 +62,8 @@ export default function TimeBar({ windowRange, time, nowMs, expired, staleMessag
     togglePlay();
   };
 
-  const cycleSpeed = () => {
-    const idx = SPEEDS.indexOf(playSpeed);
-    const next = SPEEDS[(idx + 1) % SPEEDS.length];
-    setPlaySpeed(next);
-  };
-
   return (
-    <section className="timebar" aria-label="时间控制">
+    <section className="timebar chrome-surface" aria-label="时间控制">
       {staleMessage && (
         <div className="timebar-warning" role="status">
           <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
@@ -89,13 +84,13 @@ export default function TimeBar({ windowRange, time, nowMs, expired, staleMessag
             title={playing ? '暂停回放' : '播放回放（在当前星历窗口内）'}
           >
             {playing ? (
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <rect x="3.4" y="2.6" width="3.2" height="10.8" rx="0.6" fill="currentColor" />
-                <rect x="9.4" y="2.6" width="3.2" height="10.8" rx="0.6" fill="currentColor" />
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <rect x="3.4" y="2.6" width="3.2" height="10.8" rx="0.8" fill="currentColor" />
+                <rect x="9.4" y="2.6" width="3.2" height="10.8" rx="0.8" fill="currentColor" />
               </svg>
             ) : (
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path d="M4.6 2.8l8 5.2-8 5.2z" fill="currentColor" />
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <path d="M4.8 3.1l7.6 4.9-7.6 4.9z" fill="currentColor" />
               </svg>
             )}
           </button>
@@ -111,34 +106,68 @@ export default function TimeBar({ windowRange, time, nowMs, expired, staleMessag
           </button>
         </div>
 
-        <div className="time-readout">
-          <div className="time-main">
-            <span className="time-date">{formatDate(time)} {formatTime(time)}</span>
-            <span className="time-zone">北京时间</span>
-            <span className={`mode-chip ${modeClass}`}>{modeLabel}</span>
-          </div>
+        <div className="time-readout" title="时间为北京时间（UTC+8）">
+          <span className="time-date">
+            {formatDate(time)} {formatTime(time)}
+          </span>
+          {showMode && <span className={`mode-chip ${modeClass}`}>{modeLabel}</span>}
         </div>
 
         <div className="time-extra">
-          <button
-            type="button"
-            className="speed-btn"
-            onClick={cycleSpeed}
-            title="回放速度，点击切换"
-            aria-label={`回放速度 ${speedLabel(playSpeed)}，点击切换`}
+          <Popover
+            label="回放速度"
+            buttonClassName="speed-btn"
+            placement="top"
+            align="end"
+            trigger={
+              <>
+                <span>{speedLabel(playSpeed)}</span>
+                <svg className="speed-caret" viewBox="0 0 10 10" width="9" height="9" aria-hidden="true">
+                  <path d="M2 3.8L5 6.8l3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </>
+            }
           >
-            {speedLabel(playSpeed)}
-          </button>
+            {(close) => (
+              <div className="sort-menu speed-menu" role="menu" aria-label="回放速度">
+                {SPEEDS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={playSpeed === s}
+                    className={playSpeed === s ? 'is-active' : ''}
+                    onClick={() => {
+                      setPlaySpeed(s);
+                      close(true);
+                    }}
+                  >
+                    <span>{speedLabel(s)}</span>
+                    {playSpeed === s && (
+                      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                        <path d="M3 8.4l3.1 3.1L13 4.8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Popover>
         </div>
       </div>
 
       <div className="timeline">
+        <div className="timeline-ticks" aria-hidden="true">
+          {MID_TICKS.map((t) => (
+            <span key={t} style={{ left: `${t * 100}%` }}>
+              {formatShortDate(start + t * span)}
+            </span>
+          ))}
+        </div>
         <div className="timeline-track">
           <div className="timeline-fill" style={{ width: `${frac * 100}%` }} aria-hidden="true" />
           {nowInWindow && (
-            <span className="now-tick" style={{ left: `${nowFrac * 100}%` }} aria-hidden="true">
-              <em>现在</em>
-            </span>
+            <span className="now-tick" style={{ left: `${nowFrac * 100}%` }} aria-hidden="true" />
           )}
           <input
             type="range"
@@ -148,7 +177,7 @@ export default function TimeBar({ windowRange, time, nowMs, expired, staleMessag
             value={frac}
             onChange={(e) => setTimeFromUser(start + Number(e.target.value) * span)}
             aria-label="时间轴：在星历窗口内选择时刻"
-            aria-valuetext={`${formatDate(time)} ${formatTime(time)} 北京时间，${modeLabel}`}
+            aria-valuetext={`${formatDate(time)} ${formatTime(time)} 北京时间，${showMode ? modeLabel : '实时走时'}`}
             title="拖动时间轴查看过去 14 天或未来 30 天"
           />
         </div>

@@ -58,6 +58,9 @@ export interface AppState {
   requestInspect: (id: string) => void;
   clearInspectRequest: () => void;
   setInspecting: (inspecting: boolean) => void;
+  /** Bumped by the brand button so both map views drop pan/zoom and return home. */
+  resetNonce: number;
+  resetView: () => void;
 }
 
 const CATEGORY_SET = new Set<string>(['all', ...CATEGORY_ORDER]);
@@ -105,6 +108,10 @@ function readInitialState(): Pick<
     listOpen: false,
   };
   if (typeof window === 'undefined') return initial;
+  // Wide desktops start with the mission index open: the catalog is the map's
+  // key, not a hidden drawer. Narrow desktops and phones keep the full-bleed
+  // map and open the list (or bottom sheet) on demand.
+  if (window.innerWidth >= 1180) initial.listOpen = true;
   const sp = new URLSearchParams(window.location.search);
   const view = sp.get('view');
   if (view === '2d' || view === '3d') initial.view = view;
@@ -138,13 +145,19 @@ export const useAppStore = create<AppState>((set) => ({
   ...readInitialState(),
   inspectRequest: null,
   inspecting: false,
+  resetNonce: 0,
 
   setView: (view) =>
     set(view === '2d' ? { view, inspecting: false, inspectRequest: null } : { view }),
   setFrame: (frame) => set({ frame }),
   setPreset: (preset) => set({ preset, frame: 'solar' }),
   setScaleMode: (scaleMode) => set({ scaleMode }),
-  selectMission: (selectedId) => set({ selectedId, listOpen: false, inspectRequest: null }),
+  selectMission: (selectedId) =>
+    set((s) => ({
+      selectedId,
+      listOpen: typeof window !== 'undefined' && window.innerWidth <= 940 ? false : s.listOpen,
+      inspectRequest: null,
+    })),
   hoverMission: (hoverId) => set({ hoverId }),
   setCategory: (category) => set({ category }),
   setQuery: (query) => set({ query }),
@@ -168,4 +181,26 @@ export const useAppStore = create<AppState>((set) => ({
     set((s) => ({ inspectRequest: { id, nonce: (s.inspectRequest?.nonce ?? 0) + 1 } })),
   clearInspectRequest: () => set({ inspectRequest: null }),
   setInspecting: (inspecting) => set({ inspecting }),
+  resetView: () =>
+    set((s) => ({
+      view: '2d',
+      frame: 'solar',
+      preset: 'full',
+      scaleMode: 'compressed',
+      selectedId: null,
+      hoverId: null,
+      category: 'all',
+      query: '',
+      sort: 'distance',
+      showAllTracks: false,
+      showLabels: true,
+      followSelected: false,
+      aboutOpen: false,
+      inspectRequest: null,
+      inspecting: false,
+      isLive: true,
+      playing: false,
+      time: Date.now(),
+      resetNonce: s.resetNonce + 1,
+    })),
 }));

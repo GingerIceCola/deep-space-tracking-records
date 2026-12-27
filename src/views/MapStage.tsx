@@ -49,8 +49,8 @@ class SceneErrorBoundary extends Component<BoundaryProps, { failed: boolean }> {
       return (
         <div className="webgl-fallback" role="alert">
           <div className="webgl-fallback-card">
-            <span className="eyebrow">3D UNAVAILABLE</span>
-            <h3>这台设备暂时无法渲染 3D 轨道图</h3>
+            <span className="eyebrow">3D 轨道图</span>
+            <h3>这台设备暂时无法渲染 3D 场景</h3>
             <p>可能是 WebGL 初始化失败或 3D 资源未能载入。2D 轨道图包含同样的数据和交互。</p>
             <button type="button" className="btn-primary" onClick={this.props.onSwitchTo2D}>
               使用 2D 轨道图

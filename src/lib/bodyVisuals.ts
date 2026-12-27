@@ -14,6 +14,19 @@ export interface RingVisual {
   opacity: number;
 }
 
+export interface AtmosphereVisual {
+  /** Day-side limb colour. */
+  color: string;
+  /** Warm forward-scattering tint when looking toward the Sun through the limb. */
+  warm: string;
+  /** Peak additive opacity at the sunlit limb. */
+  strength: number;
+  /** Shell radius as a multiple of the planet radius. */
+  scale: number;
+  /** Fresnel falloff; higher = thinner, sharper halo. */
+  power: number;
+}
+
 export interface BodyVisual {
   id: string;
   texture: string;
@@ -35,6 +48,12 @@ export interface BodyVisual {
   /** texture longitude facing the viewer (2D) or initial spin (3D), degrees */
   lonOffsetDeg: number;
   ring?: RingVisual;
+  /** Surface relief strength derived at runtime from the albedo map (0 = none). */
+  relief?: number;
+  /** Base PBR roughness; Earth multiplies it with an ocean/land mask. */
+  roughness?: number;
+  /** Sun-lit limb scattering; omit for airless bodies. */
+  atmosphere?: AtmosphereVisual;
 }
 
 const T = '/textures/';
@@ -45,8 +64,8 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
     texture: `${T}2k_sun.jpg`,
     fallback: '#c9b48e',
     radiusKm: 695_700,
-    vizRadius: 0.038,
-    discPx: 14.5,
+    vizRadius: 0.044,
+    discPx: 17,
     obliquityDeg: 7.25,
     rotationHours: 609.12,
     lonOffsetDeg: 0,
@@ -56,22 +75,33 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
     texture: `${T}2k_mercury.jpg`,
     fallback: '#9b958b',
     radiusKm: 2439.7,
-    vizRadius: 0.013,
-    discPx: 4.3,
+    vizRadius: 0.019,
+    discPx: 6.2,
     obliquityDeg: 0.034,
     rotationHours: 1407.6,
     lonOffsetDeg: 20,
+    relief: 0.95,
+    roughness: 0.96,
   },
   venus: {
     id: 'venus',
     texture: `${T}2k_venus_atmosphere.jpg`,
     fallback: '#c7b697',
     radiusKm: 6051.8,
-    vizRadius: 0.0175,
-    discPx: 5.6,
+    vizRadius: 0.025,
+    discPx: 7.8,
     obliquityDeg: 177.36,
     rotationHours: -5832.5,
     lonOffsetDeg: 40,
+    relief: 0.18,
+    roughness: 0.74,
+    atmosphere: {
+      color: '#e9c384',
+      warm: '#ffd79a',
+      strength: 0.7,
+      scale: 1.075,
+      power: 2.1,
+    },
   },
   earth: {
     id: 'earth',
@@ -79,59 +109,97 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
     clouds: `${T}2k_earth_clouds.jpg`,
     fallback: '#7088a0',
     radiusKm: 6371,
-    vizRadius: 0.0195,
-    discPx: 6,
-    emDiscPx: 28,
-    emVizRadius: 0.048,
+    vizRadius: 0.028,
+    discPx: 8.2,
+    emDiscPx: 30,
+    emVizRadius: 0.052,
     obliquityDeg: 23.44,
     rotationHours: 23.934,
     lonOffsetDeg: 105,
+    relief: 0.55,
+    roughness: 0.86,
+    atmosphere: {
+      color: '#5f9fff',
+      warm: '#ffb373',
+      strength: 1.12,
+      scale: 1.055,
+      power: 2.9,
+    },
   },
   moon: {
     id: 'moon',
     texture: `${T}2k_moon.jpg`,
     fallback: '#a9a9a2',
     radiusKm: 1737.4,
-    vizRadius: 0.005,
-    discPx: 3,
-    emDiscPx: 8.6,
-    emVizRadius: 0.017,
+    vizRadius: 0.007,
+    discPx: 4.2,
+    emDiscPx: 9.6,
+    emVizRadius: 0.0185,
     obliquityDeg: 6.68,
     rotationHours: 655.72,
     lonOffsetDeg: 0,
+    relief: 1.0,
+    roughness: 0.97,
   },
   mars: {
     id: 'mars',
     texture: `${T}2k_mars.jpg`,
     fallback: '#a87961',
     radiusKm: 3389.5,
-    vizRadius: 0.0155,
-    discPx: 4.8,
+    vizRadius: 0.0225,
+    discPx: 7,
     obliquityDeg: 25.19,
     rotationHours: 24.623,
     lonOffsetDeg: 70,
+    relief: 0.8,
+    roughness: 0.92,
+    atmosphere: {
+      color: '#dd9a6d',
+      warm: '#ffc38a',
+      strength: 0.3,
+      scale: 1.032,
+      power: 3.2,
+    },
   },
   jupiter: {
     id: 'jupiter',
     texture: `${T}2k_jupiter.jpg`,
     fallback: '#b9a489',
     radiusKm: 69911,
-    vizRadius: 0.036,
-    discPx: 9.6,
+    vizRadius: 0.047,
+    discPx: 13.2,
     obliquityDeg: 3.13,
     rotationHours: 9.925,
     lonOffsetDeg: 60,
+    relief: 0.12,
+    roughness: 0.86,
+    atmosphere: {
+      color: '#e6cba6',
+      warm: '#ffe0b4',
+      strength: 0.24,
+      scale: 1.035,
+      power: 3.4,
+    },
   },
   saturn: {
     id: 'saturn',
     texture: `${T}2k_saturn.jpg`,
     fallback: '#c0ae8a',
     radiusKm: 58232,
-    vizRadius: 0.031,
-    discPx: 8.2,
+    vizRadius: 0.041,
+    discPx: 11.2,
     obliquityDeg: 26.73,
     rotationHours: 10.56,
     lonOffsetDeg: 30,
+    relief: 0.1,
+    roughness: 0.88,
+    atmosphere: {
+      color: '#eed8b2',
+      warm: '#ffe6bf',
+      strength: 0.22,
+      scale: 1.035,
+      power: 3.4,
+    },
     ring: {
       texture: `${T}2k_saturn_ring_alpha.png`,
       inner: 1.24,
@@ -144,33 +212,60 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
     texture: `${T}2k_uranus.jpg`,
     fallback: '#9eb0ae',
     radiusKm: 25362,
-    vizRadius: 0.0235,
-    discPx: 6.6,
+    vizRadius: 0.031,
+    discPx: 8.8,
     obliquityDeg: 97.77,
     rotationHours: -17.24,
     lonOffsetDeg: 20,
+    relief: 0.04,
+    roughness: 0.66,
+    atmosphere: {
+      color: '#a9e3e6',
+      warm: '#d6f7f5',
+      strength: 0.34,
+      scale: 1.045,
+      power: 3.3,
+    },
   },
   neptune: {
     id: 'neptune',
     texture: `${T}2k_neptune.jpg`,
     fallback: '#6c7f9a',
     radiusKm: 24622,
-    vizRadius: 0.023,
-    discPx: 6.4,
+    vizRadius: 0.0305,
+    discPx: 8.5,
     obliquityDeg: 28.32,
     rotationHours: 16.11,
     lonOffsetDeg: 20,
+    relief: 0.05,
+    roughness: 0.62,
+    atmosphere: {
+      color: '#6f96ff',
+      warm: '#a8bcff',
+      strength: 0.42,
+      scale: 1.045,
+      power: 3.2,
+    },
   },
   pluto: {
     id: 'pluto',
     texture: `${T}2k_pluto.jpg`,
     fallback: '#a79c8e',
     radiusKm: 1188.3,
-    vizRadius: 0.012,
-    discPx: 4.4,
+    vizRadius: 0.016,
+    discPx: 5.8,
     obliquityDeg: 122.5,
     rotationHours: -153.3,
     lonOffsetDeg: 0,
+    relief: 0.65,
+    roughness: 0.9,
+    atmosphere: {
+      color: '#9db6dc',
+      warm: '#c6d8f2',
+      strength: 0.14,
+      scale: 1.03,
+      power: 3.4,
+    },
   },
 };
 

@@ -11,29 +11,84 @@ interface Props {
 
 export default function AboutModal({ open, manifest, onClose }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+
+    // Everything behind the dialog is inert while it is open.
+    const backdrop = backdropRef.current;
+    const siblings = backdrop?.parentElement
+      ? Array.from(backdrop.parentElement.children).filter((el): el is HTMLElement => el instanceof HTMLElement && el !== backdrop)
+      : [];
+    const prevInert = siblings.map((el) => el.inert);
+    for (const el of siblings) el.inert = true;
+
+    const focusables = () => {
+      const dialog = dialogRef.current;
+      if (!dialog) return [] as HTMLElement[];
+      return Array.from(
+        dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      ).filter((el) => el.offsetParent !== null);
     };
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const items = focusables();
+      if (items.length === 0) {
+        e.preventDefault();
+        dialogRef.current?.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !dialogRef.current?.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !dialogRef.current?.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
     window.addEventListener('keydown', onKey);
-    const t = window.setTimeout(() => closeRef.current?.focus(), 30);
+    const t = window.setTimeout(() => {
+      (closeRef.current ?? dialogRef.current)?.focus();
+    }, 30);
     return () => {
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = prevOverflow;
       window.clearTimeout(t);
+      siblings.forEach((el, i) => {
+        el.inert = prevInert[i];
+      });
+      const previous = returnFocusRef.current;
+      if (previous && previous.isConnected) {
+        window.requestAnimationFrame(() => previous.focus({ preventScroll: true }));
+      }
     };
   }, [open, onClose]);
 
   if (!open) return null;
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={backdropRef} className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
-        className="about-modal"
+        ref={dialogRef}
+        className="about-modal panel-surface is-raised"
         role="dialog"
         aria-modal="true"
         aria-labelledby="about-title"
@@ -41,28 +96,27 @@ export default function AboutModal({ open, manifest, onClose }: Props) {
       >
         <header className="about-head">
           <div>
-            <span className="eyebrow">ABOUT THE DATA</span>
+            <span className="eyebrow">DSTR · DATA</span>
             <h2 id="about-title">数据、精度与比例说明</h2>
           </div>
           <button ref={closeRef} type="button" className="icon-btn" onClick={onClose} aria-label="关闭数据说明">
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <path d="M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              <path d="M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           </button>
         </header>
 
         <div className="about-body">
           <section>
-            <span className="about-num">01</span>
             <h3>这个网站是什么</h3>
             <p>
-              把仍在工作的月球与深空探测器放在同一张可交互星图上。位置分两类：有公开星历的走 NASA/JPL Horizons，
-              没有当前公开星历的走明确标注的近似轨道。不是官方任务控制界面，也不接入探测器的实时遥测。
+              Deep Space Tracking &amp; Records（DSTR）把仍在工作的月球与深空探测器放在同一张可交互星图上。
+              位置分两类：有公开星历的走 NASA/JPL Horizons，没有当前公开星历的走明确标注的近似轨道。
+              不是官方任务控制界面，也不接入探测器的实时遥测。
             </p>
           </section>
 
           <section>
-            <span className="about-num">02</span>
             <h3>位置与派生读数</h3>
             <p>
               <strong>星历任务：</strong>探测器、太阳、行星与月球的位置和速度来自 NASA/JPL-Caltech 的{' '}
@@ -81,7 +135,6 @@ export default function AboutModal({ open, manifest, onClose }: Props) {
           </section>
 
           <section>
-            <span className="about-num">03</span>
             <h3>任务范围</h3>
             <p>
               当前收录 {manifest.missions.length} 个在飞/在役的月球与深空主任务（核验至 {manifest.statusChecked}），
@@ -92,7 +145,6 @@ export default function AboutModal({ open, manifest, onClose }: Props) {
           </section>
 
           <section>
-            <span className="about-num">04</span>
             <h3>比例与视觉</h3>
             <ul>
               <li>
@@ -110,19 +162,20 @@ export default function AboutModal({ open, manifest, onClose }: Props) {
               <li>
                 <strong>3D 模型：</strong>在 3D 视图中选中已建模的 15 个任务之一（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、
                 OSIRIS-APEX、欧罗巴快船、毅力号、好奇号、MRO、LRO、ACE、Wind、DSCOVR、STEREO-A）时，该探测器的符号才会按需替换为
-                3D 模型，可用“近看”飞到模型特写；其余 24 个任务保持线描符号，2D 轨道图始终使用符号。LRO 仅在地月系视图显示
+                3D 模型，可用“近看”飞到模型特写；其余 24 个任务保持线描符号，2D 轨道图始终使用符号。近看特写隐藏地图控件、轨道线和其他探测器，
+                但保留星空，并按探测器的真实方向在远处放置地球与太阳柔光作为空间参照。LRO 仅在地月系视图显示
                 （太阳系视图不绘制月球，因此保留符号并提供切换按钮）；近似轨道任务的模型仍保留 <code>≈</code> 与虚线光晕。
                 模型来自 NASA 3D Resources 与 NASA VTAD，经减面、贴图压缩与降饱和处理，尺寸经过放大，只用于展示。
               </li>
               <li>
-                <strong>纹理与模型：</strong>{TEXTURE_CREDIT.label}；3D 模型 NASA 3D Resources / NASA VTAD（署名见{' '}
+                <strong>纹理与模型：</strong>{TEXTURE_CREDIT.label}；桌面使用 2k 原图，窄屏（≤ 940px）使用本地打包的 1k 版本，
+                且只加载当前场景范围与近看状态所需的纹理；GLB 仍在选中后才加载。3D 模型来自 NASA 3D Resources / NASA VTAD（署名见{' '}
                 <code>public/models/CREDITS.md</code>），全部随站点本地打包。
               </li>
             </ul>
           </section>
 
           <section>
-            <span className="about-num">05</span>
             <h3>限制与更新</h3>
             <p>
               本站仅用于展示与科普，不能用于导航、测控或轨道碰撞分析。行星参考轨道来自 J2000 平均轨道根数；

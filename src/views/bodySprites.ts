@@ -1,5 +1,5 @@
 import { BODY_VISUALS, type BodyVisual } from '../lib/bodyVisuals';
-import { loadImage } from '../lib/textures';
+import { loadImage, textureVariant } from '../lib/textures';
 
 const SIZE = 256;
 const RADIUS = 110;
@@ -130,32 +130,39 @@ function bakeAlbedo(visual: BodyVisual, tex: TexData, cloudTex: TexData | null):
 const albedoCache = new Map<string, HTMLCanvasElement>();
 const albedoPending = new Map<string, Promise<HTMLCanvasElement | null>>();
 
-export function getCachedBodySprite(id: string): HTMLCanvasElement | null {
-  return albedoCache.get(id) ?? null;
+function spriteKey(id: string, compact: boolean): string {
+  return `${id}:${compact ? '1k' : '2k'}`;
+}
+
+export function getCachedBodySprite(id: string, compact = false): HTMLCanvasElement | null {
+  return albedoCache.get(spriteKey(id, compact)) ?? null;
 }
 
 /** Bakes (once) an upright albedo sphere sprite for a body. */
-export function ensureBodySprite(id: string): Promise<HTMLCanvasElement | null> {
-  const cached = albedoCache.get(id);
+export function ensureBodySprite(id: string, compact = false): Promise<HTMLCanvasElement | null> {
+  const key = spriteKey(id, compact);
+  const cached = albedoCache.get(key);
   if (cached) return Promise.resolve(cached);
-  const inFlight = albedoPending.get(id);
+  const inFlight = albedoPending.get(key);
   if (inFlight) return inFlight;
   const visual = BODY_VISUALS[id];
   if (!visual) return Promise.resolve(null);
   const p = (async () => {
     try {
-      const img = await loadImage(visual.texture);
-      const cloudImg = visual.clouds ? await loadImage(visual.clouds).catch(() => null) : null;
+      const img = await loadImage(textureVariant(visual.texture, compact));
+      const cloudImg = visual.clouds
+        ? await loadImage(textureVariant(visual.clouds, compact)).catch(() => null)
+        : null;
       const sprite = bakeAlbedo(visual, textureData(img), cloudImg ? textureData(cloudImg) : null);
-      albedoCache.set(id, sprite);
+      albedoCache.set(key, sprite);
       return sprite;
     } catch {
       return null;
     } finally {
-      albedoPending.delete(id);
+      albedoPending.delete(key);
     }
   })();
-  albedoPending.set(id, p);
+  albedoPending.set(key, p);
   return p;
 }
 
@@ -170,8 +177,8 @@ export interface RingSprites {
   unitRadius: number;
 }
 
-let ringSprites: RingSprites | null = null;
-let ringPending: Promise<RingSprites | null> | null = null;
+const ringCache = new Map<string, RingSprites>();
+const ringPending = new Map<string, Promise<RingSprites | null>>();
 
 function bakeRing(img: HTMLImageElement, visual: BodyVisual): RingSprites {
   const ring = visual.ring!;
@@ -227,26 +234,31 @@ function bakeRing(img: HTMLImageElement, visual: BodyVisual): RingSprites {
   return { back, front, unitRadius: unit };
 }
 
-export function getCachedRingSprites(): RingSprites | null {
-  return ringSprites;
+export function getCachedRingSprites(compact = false): RingSprites | null {
+  return ringCache.get(compact ? '1k' : '2k') ?? null;
 }
 
-export function ensureRingSprites(): Promise<RingSprites | null> {
-  if (ringSprites) return Promise.resolve(ringSprites);
-  if (ringPending) return ringPending;
+export function ensureRingSprites(compact = false): Promise<RingSprites | null> {
+  const key = compact ? '1k' : '2k';
+  const cached = ringCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  const inFlight = ringPending.get(key);
+  if (inFlight) return inFlight;
   const visual = BODY_VISUALS.saturn;
-  ringPending = (async () => {
+  const pending = (async () => {
     try {
-      const img = await loadImage(visual.ring!.texture);
-      ringSprites = bakeRing(img, visual);
-      return ringSprites;
+      const img = await loadImage(textureVariant(visual.ring!.texture, compact));
+      const sprites = bakeRing(img, visual);
+      ringCache.set(key, sprites);
+      return sprites;
     } catch {
       return null;
     } finally {
-      ringPending = null;
+      ringPending.delete(key);
     }
   })();
-  return ringPending;
+  ringPending.set(key, pending);
+  return pending;
 }
 
 export const SPRITE_METRICS = { SIZE, RADIUS };

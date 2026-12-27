@@ -245,7 +245,7 @@ function main(): void {
   }
 
   const snapshotFile = path.join(dataDir, 'snapshot.json');
-  console.log('深空去向 · 数据校验');
+  console.log('Deep Space Tracking & Records · 数据校验');
   console.log(`  生成时间      ${new Date(nowMs).toISOString()}`);
   console.log(`  窗口          ${new Date(window.start).toISOString()} → ${new Date(window.end).toISOString()}（${times.length} 帧 @ ${window.stepMs / 3_600_000}h）`);
   console.log(`  任务 / 天体   ${manifest.missions.length} 个探测器，${manifest.bodies.length} 个天体`);

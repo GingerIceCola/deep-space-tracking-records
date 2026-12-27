@@ -20,6 +20,29 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
   return p;
 }
 
+/** Phones and narrow tablets use the bundled 1k texture variants to cut first-load bytes. */
+export function isCompactTextureClient(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.matchMedia('(max-width: 940px)').matches;
+}
+
+export function useCompactTextures(): boolean {
+  const [compact, setCompact] = useState(isCompactTextureClient);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 940px)');
+    const onChange = () => setCompact(isCompactTextureClient());
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return compact;
+}
+
+/** Maps a bundled 2k asset URL to its 1k sibling on compact clients. */
+export function textureVariant(url: string, compact: boolean): string {
+  if (!compact) return url;
+  return url.replace('/textures/2k_', '/textures/1k_');
+}
+
 export interface ImagesState {
   images: Record<string, HTMLImageElement>;
   /** true once every requested URL has either loaded or failed */

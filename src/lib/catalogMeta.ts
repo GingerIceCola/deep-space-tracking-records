@@ -52,6 +52,4 @@ export function probeGlyphKind(mission: {
 
 export const ALL_CATEGORIES = 'all' as const;
 export const FONT_STACK =
-  '"Space Grotesk Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-export const MONO_STACK =
-  '"JetBrains Mono Variable", "SFMono-Regular", Consolas, "Microsoft YaHei", monospace';
+  '"Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';

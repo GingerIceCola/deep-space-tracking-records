@@ -70,9 +70,10 @@ describe('probe model registry', () => {
       const file = path.join(publicDir, url.replace(/^\/+/, ''));
       expect(fs.existsSync(file), `missing model ${url}`).toBe(true);
       const bytes = fs.statSync(file).size;
-      // DSCOVR is a tiny colour-only model; Europa Clipper is the heaviest allowed.
+      // DSCOVR is a tiny colour-only model; Europa Clipper is the heaviest
+      // allowed now that normal and metalness/roughness maps are retained.
       expect(bytes).toBeGreaterThan(100_000);
-      expect(bytes).toBeLessThan(2_200_000);
+      expect(bytes).toBeLessThan(3_000_000);
       const gltf = glbJson(file);
       // No Draco/KTX2/WebP extensions: the browser must not need a decoder or CDN.
       expect(gltf.extensionsRequired ?? []).not.toContain('KHR_draco_mesh_compression');

@@ -6,12 +6,13 @@ import SceneToolbar from './components/SceneToolbar';
 import TimeBar from './components/TimeBar';
 import TopBar from './components/TopBar';
 import { useClock, useEffectiveTime } from './hooks/useClock';
+import { useSunLight } from './hooks/useSunLight';
 import { useTracks } from './hooks/useTracks';
 import { useUrlSync } from './hooks/useUrlSync';
 import { AU_KM, EARTH_MOON_VIEW_RADIUS_KM, clamp, seriesCoverage } from './lib/astro';
 import { ALL_CATEGORIES } from './lib/catalogMeta';
 import { loadSiteData, type SiteData } from './lib/data';
-import { formatDate, formatRelativeAge } from './lib/format';
+import { formatDate, formatKm, formatRelativeAge } from './lib/format';
 import { probeModelFor, probeModelSupportsFrame } from './lib/probeModels';
 import {
   computeSnapshot,
@@ -51,8 +52,8 @@ export default function App() {
           <div className="boot-mark" aria-hidden="true">
             <span />
           </div>
-          <span className="eyebrow">DEEP SPACE NOW</span>
-          <h1>深空去向</h1>
+          <span className="eyebrow">DSTR</span>
+          <h1>Deep Space Tracking &amp; Records</h1>
           {error ? (
             <>
               <p className="boot-error" role="alert">
@@ -66,7 +67,7 @@ export default function App() {
               </button>
             </>
           ) : (
-            <p className="boot-text">正在读取公开星历，定位现役探测器…</p>
+            <p className="boot-text">正在载入公开星历，定位现役探测器…</p>
           )}
         </div>
       </div>
@@ -81,6 +82,7 @@ function Site({ data }: { data: SiteData }) {
   const windowRange = manifest.window;
 
   useUrlSync();
+  useSunLight();
   useClock(windowRange);
   const time = useEffectiveTime(windowRange);
   const nowMs = Date.now();
@@ -98,6 +100,7 @@ function Site({ data }: { data: SiteData }) {
   const showLabels = useAppStore((s) => s.showLabels);
   const followSelected = useAppStore((s) => s.followSelected);
   const aboutOpen = useAppStore((s) => s.aboutOpen);
+  const listOpen = useAppStore((s) => s.listOpen);
   const isLive = useAppStore((s) => s.isLive);
   const inspecting = useAppStore((s) => s.inspecting);
   const requestInspect = useAppStore((s) => s.requestInspect);
@@ -182,16 +185,18 @@ function Site({ data }: { data: SiteData }) {
   const handlePick = useCallback(
     (id: string) => {
       const s = useAppStore.getState();
+      const narrow = typeof window !== 'undefined' && window.innerWidth <= 940;
+      const keepList = narrow ? false : s.listOpen;
       const p: ProbeSnapshot | undefined = snapshotState.byId[id];
       if (s.frame === 'earthMoon' && p && p.distEarthKm > EARTH_MOON_VIEW_RADIUS_KM * 1.02) {
-        useAppStore.setState({ frame: 'solar', preset: 'full', selectedId: id, listOpen: false, inspectRequest: null });
+        useAppStore.setState({ frame: 'solar', preset: 'full', selectedId: id, listOpen: keepList, inspectRequest: null });
         return;
       }
       if (s.frame === 'solar' && s.preset === 'inner' && p && p.distSunKm / AU_KM > 2.3) {
-        useAppStore.setState({ preset: 'full', selectedId: id, listOpen: false, inspectRequest: null });
+        useAppStore.setState({ preset: 'full', selectedId: id, listOpen: keepList, inspectRequest: null });
         return;
       }
-      useAppStore.setState({ selectedId: id, listOpen: false, inspectRequest: null });
+      useAppStore.setState({ selectedId: id, listOpen: keepList, inspectRequest: null });
     },
     [snapshotState.byId],
   );
@@ -245,9 +250,16 @@ function Site({ data }: { data: SiteData }) {
 
   return (
     <div
-      className={`app view-${view} ${selectedMission ? 'has-detail' : ''} ${frame === 'earthMoon' ? 'frame-earth-moon' : 'frame-solar'} ${inspecting ? 'is-inspecting' : ''}`}
+      className={`app view-${view} ${selectedMission ? 'has-detail' : ''} ${listOpen ? 'has-list' : ''} ${frame === 'earthMoon' ? 'frame-earth-moon' : 'frame-solar'} ${inspecting ? 'is-inspecting' : ''}`}
     >
-      <TopBar />
+      <TopBar missionCount={manifest.missions.length} />
+      <div className="sr-only" role="status" aria-live="polite">
+        {selectedMission
+          ? `${selectedMission.nameZh} 已选中${selectedMission.orbitMode === 'approx' ? '，近似轨道' : ''}${
+              selectedProbe?.available ? `，距地球 ${formatKm(selectedProbe.distEarthKm)}` : '，该时刻无星历'
+            }`
+          : ''}
+      </div>
       <div className="workspace">
         <MissionList
           missions={filteredMissions}
@@ -296,6 +308,7 @@ function Site({ data }: { data: SiteData }) {
 
         {selectedMission && (
           <MissionDetail
+            key={selectedMission.id}
             mission={selectedMission}
             probe={selectedProbe}
             coverage={coverage}

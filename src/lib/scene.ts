@@ -164,6 +164,11 @@ export function fitRadiusFor(
   return radialMap(maxAU, compressed) * 1.08;
 }
 
+/** True-scale full-system views need smaller spheres to stay inside the plot. */
+export function bodyVisualScale(compressed: boolean, preset: PresetKind): number {
+  return !compressed && preset === 'full' ? 0.22 : 1;
+}
+
 export function toFrameDisplay(
   helioAU: Vec3,
   frame: FrameKind,

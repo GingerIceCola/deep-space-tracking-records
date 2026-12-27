@@ -1,6 +1,6 @@
-# 深空去向 · Deep Space Now
+# Deep Space Tracking & Records · DSTR
 
-一个零运行成本的静态网站：把人类目前仍在工作的月球与深空探测器放在同一张可交互的星图上，回答三个问题——**它现在在哪、离我们多远、正在飞向哪里**。同时提供 2D 与 3D 轨道图。
+Deep Space Tracking & Records（DSTR）是一个零运行成本的静态网站：把人类目前仍在工作的月球与深空探测器放在同一张可交互的星图上，回答三个问题——**它现在在哪、离我们多远、正在飞向哪里**。同时提供 2D 与 3D 轨道图。
 
 > 位置来自 NASA/JPL-Caltech **JPL Horizons** 的公开星历，或明确标注的**近似轨道**（无当前公开星历的在役任务）；**不是实时遥测**，未来 30 天为预测。详见 [DATA.md](./DATA.md)。
 
@@ -18,22 +18,23 @@
 | --- | --- |
 | ![近似轨道任务](docs/screenshot-approx.png) | ![选中探测器时的 3D 模型](docs/screenshot-3d-model.png) |
 
-| 3D 模型特写（韦布望远镜） | 移动端 3D 模型特写（详情面板让位） |
+| 3D 模型特写（韦布望远镜） | 移动端 3D 模型特写（隐藏全部地图界面） |
 | --- | --- |
 | ![韦布望远镜 3D 模型特写](docs/screenshot-3d-model-closeup.png) | ![移动端 3D 模型特写](docs/screenshot-mobile-model.png) |
 
-| 3D 模型特写（欧罗巴快船） | 3D 模型特写（毅力号，保留 ≈ 与虚线光晕） |
+| 3D 模型特写（欧罗巴快船） | 毅力号：近似轨道的 3D 模型保留 ≈ 与虚线光晕 |
 | --- | --- |
-| ![欧罗巴快船 3D 模型特写](docs/screenshot-3d-model-europa.png) | ![毅力号 3D 模型特写](docs/screenshot-3d-model-perseverance.png) |
+| ![欧罗巴快船 3D 模型特写](docs/screenshot-3d-model-europa.png) | ![毅力号近似轨道 3D 模型](docs/screenshot-3d-model-perseverance.png) |
 
-截图使用基线快照（2026-12-24T20:00Z）生成；线上数字会随每次星历刷新而变化。
+截图使用基线快照（2026-12-24T20:00Z）与固定的展示时刻（2026-12-25 12:00 北京时间）生成；线上数字会随每次星历刷新而变化。
 
 ## 亮点
 
 - **2D / 3D 共用一套状态**：视图、时刻、选中探测器、目标类别、场景预设、距离比例都同步；可分享 URL 还原现场。
-- **真实太阳系**：2D 俯视轨道图与 3D 场景都使用本地打包的行星纹理、受光球体、土星环、地球云层与地月系统，不再是色点；探测器默认使用单色线描符号。
-- **按需出现的 3D 探测器模型**：在 3D 视图中选中已建模的 15 个任务之一（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、OSIRIS-APEX、欧罗巴快船、毅力号、好奇号、MRO、LRO、ACE、Wind、DSCOVR、STEREO-A）时，该探测器的符号才替换为 3D 模型，GLB 也到选中时才加载；其余 24 个任务与 2D 视图始终保持线描符号，场景不会堆满模型。选中后可点“近看”飞到单个模型的特写，再点或“复位”回到全景。LRO 仅在地月系视图显示，太阳系视图保留符号并提供“切到地月系看 3D 模型”；近似轨道任务的模型保留 `≈` 与虚线光晕。
-- **纸面编辑风格**：暖灰白纸面外壳配深墨色轨道展板，以留白、发丝线与字号字重建立层级；每个指标只保留数值、单位与来源。
+- **真实太阳系**：2D 俯视轨道图与 3D 场景都使用本地打包的行星纹理、受光球体、土星环、地球云层与地月系统，不再是色点；3D 行星在浏览器内由同一张反照率图实时派生法线起伏与地球海洋粗糙度，带受光方向的大气散射、正确的云层明暗与土星环行星阴影，太阳为带临边昏暗的自发光球体；探测器默认使用单色线描符号。
+- **按需出现的 3D 探测器模型**：在 3D 视图中选中已建模的 15 个任务之一（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、OSIRIS-APEX、欧罗巴快船、毅力号、好奇号、MRO、LRO、ACE、Wind、DSCOVR、STEREO-A）时，该探测器的符号才替换为 3D 模型，GLB 也到选中时才加载；其余 24 个任务与 2D 视图始终保持线描符号，场景不会堆满模型。选中后可点“近看 3D 模型”进入独立特写：地图界面、轨道线和其他探测器全部隐藏，只保留返回按钮与名称题注，并保留星空；远处的地球与太阳柔光按探测器的真实方向放在模型后方作为空间参照，题注补当前距地/距日读数。模型保留 NASA 原始法线、金属度-粗糙度贴图，纯色材质按名称区分金/银箔膜、太阳翼与黑漆，并在特写中由以真实太阳、地球方向驱动的程序化环境反射与三点光照明，无贴图表面带轻微材质微变化。LRO 仅在地月系视图显示，太阳系视图保留符号并提供“切到地月系看 3D 模型”；近似轨道任务的模型保留 `≈` 与虚线光晕。
+- **有光的观测台界面**：星图铺满视口，背景是干净的中性深空黑与分层星空（少量亮星、细密暗星与极淡银河带），不再有彩色星云或漂移光斑。界面只保留两种材质：顶部胶囊、时间条与缩放轨使用烟色控制层（唯一允许半透明与模糊的层）；列表、摘要/完整档案、浮层菜单与 About 全部是实色石墨面板，不做玻璃叠玻璃。太阳是场景和界面高光的唯一来源：行星与探测器由太阳照亮；控制层朝太阳一侧有 1.5px 暖白边缘光与柔和暖色洗光，方向与强度由太阳在屏幕上的真实位置驱动，太阳出屏或地月系看不到太阳时自动熄灭，不使用鼠标跟随高光。宽桌面（≥1180px）默认展开左侧实底探测器索引并显示图例，右侧详情为贴边全高实底档案栏；顶部工具条、时间条与地图控件自动避开两侧面板。DSTR 字标可点击回到初始视图。
+- **发现性、聚合与可读性**：内太阳系密集探测器在 2D/3D 中按屏幕空间聚合成带数量的圆点，点击后放大展开；2D 命中区桌面 20px / 触控 30px，3D 探测器按钮 40px。默认只显示行星与选中/悬停探测器的标签；打开“探测器标签”后，在放大后的 2D/3D 视图显示其他匹配探测器标签并做碰撞避让。时间条显示起止日期与 3 个中间日期刻度（移动端保留起止日期），速度按钮改为可展开的选项菜单。About 弹窗带焦点陷阱、背景 `inert` 与关闭回焦；选中结果通过 `aria-live` 播报。字体为 Inter Variable + 系统中文，数字等宽，全站只保留一个强调蓝，主要触控目标不小于 44px。
 - **日心系 + 地月系**：内太阳系、太阳系全景、地月系三个范围；日心系支持“压缩距离 / 真实距离”。地月系以地球为中心、以 km 为单位线性显示。
 - **天然“任务控制”体验**：实时走时、时间轴（过去 14 天 → 未来 30 天）、回放速度、单程光行时、距地/距日距离、相对太阳速度、任务里程碑与来源。
 - **39 个在飞/在役的月球与深空主任务**（截至 2026-12-25 核验）：原有 24 个 Horizons 星历任务（旅行者 1/2 号、新视野号、朱诺号、JUICE、欧罗巴快船、露西号、普赛克号、OSIRIS-APEX、赫拉号、隼鸟 2 号、LRO、Danuri、MRO、火星快车、ExoMars TGO、希望号、好奇号、ESCAPADE 双子、韦布望远镜、贝皮可伦坡号、帕克太阳探测器、太阳轨道飞行器），新增 IMAP、Euclid、SOHO、ACE、Wind、DSCOVR、Aditya-L1、STEREO-A、毅力号、天问一号、天问二号、月船二号、嫦娥四号、玉兔二号、鹊桥号。
@@ -56,8 +57,8 @@ npm run dev          # http://localhost:5173
 
 - **前端**：Vite 8 + React 19 + TypeScript 6；Zustand 状态管理；Canvas 2D + d3-zoom（2D）；Three.js + React Three Fiber + drei（3D，懒加载分包）；zod 运行时校验。
 - **数据管线**：Node/TypeScript（`tsx` 运行），与前端共用坐标/星历数学代码。
-- **测试**：Vitest 单元测试（51 个）；Playwright 端到端测试（17 个，覆盖 2D/3D、按需 3D 模型与控制条/详情面板“近看”、近似轨道模型保留 `≈`/虚线提示、月球模型只在“地月系”显示并提供切换、时间控制、无星历状态、移动端、WebGL 降级）。
-- **字体与素材**：Space Grotesk / JetBrains Mono（OFL，随包自托管）、系统中文无衬线字体；行星与月球纹理来自 Solar System Scope（CC BY 4.0）与 NASA New Horizons（冥王星），3D 探测器模型来自 NASA 3D Resources 与 NASA VTAD（14 套，经离线减面、压缩与降饱和），均位于 `public/` 并随站点本地打包，不依赖外部图片或 CDN；星空、探测器符号与太阳光晕为程序绘制。模型署名见 [`public/models/CREDITS.md`](public/models/CREDITS.md)。
+- **测试**：Vitest 单元测试（72 个）；Playwright 端到端测试（33 个，覆盖 DSTR 字标与点击复位、宽桌面默认探测器索引与图例、太阳方向驱动的边缘光与出屏熄灭、实底内容面板与仅控制层玻璃、模型特写的深空背景与距离题注、无指针跟随高光、2D/3D 密集聚合与点击放大、命中区与键盘可达、探测器标签开关在 2D/3D 生效、按需探测器面板与排序/视图浮层、时间刻度与速度菜单、摘要/完整档案切换与焦点归还、2D/3D、按需 3D 模型与“近看”、近似轨道模型保留 `≈`/虚线提示、月球模型只在“地月系”显示并提供切换、时间控制、无星历状态、About 焦点陷阱与回焦、移动端与 360px 窄屏触控、1k 纹理按需加载、选目标避让、WebGL 降级）。
+- **字体与素材**：Inter Variable（OFL，随包自托管）+ 苹方/系统中文无衬线字体；行星与月球纹理来自 Solar System Scope（CC BY 4.0）与 NASA New Horizons（冥王星），桌面使用 2k 原图、窄屏（≤940px）使用本地打包的 1k 版本；纹理按当前场景范围与近看状态按需加载（内太阳系视图不会请求外行星纹理），3D 法线与地球海洋粗糙度贴图在运行时由这些本地反照率图派生，不额外下载文件。3D 探测器模型来自 NASA 3D Resources 与 NASA VTAD（14 套，经离线减面、贴图压缩并保留法线/金属度-粗糙度贴图），仅选中后加载，均位于 `public/` 并随站点本地打包，不依赖外部图片或 CDN；星空、探测器符号与太阳光晕为程序绘制。模型署名见 [`public/models/CREDITS.md`](public/models/CREDITS.md)。
 
 ## 项目结构
 
@@ -70,18 +71,18 @@ scripts/
   validate-data.ts             结构 + 语义校验（含 approx 分支，CI 发布闸门）
   lib/                         目录加载、Horizons 客户端、查询规划、CLI、近似轨道模型（approxOrbit.ts）
 src/
-  lib/                         类型/schema、天文数学、场景模型、格式化、数据加载、天体与探测器展示元数据（bodyVisuals.ts、probeModels.ts）
+  lib/                         类型/schema、天文数学、场景模型、格式化、数据加载、天体与探测器展示元数据（bodyVisuals.ts、probeModels.ts）、行星细节贴图派生（planetMaps.ts）、探测器材质覆盖（probeMaterials.ts）、屏幕聚合（cluster.ts）、太阳光信号（sunLight.ts）
   store/useAppStore.ts         全局状态（视图、时间、筛选、选中、跟随…）
   hooks/                       useClock、useUrlSync、useTracks
-  components/                  TopBar、SceneToolbar、MissionList、MissionDetail、TimeBar、AboutModal
+  components/                  TopBar、SceneToolbar、MissionList、MissionDetail、TimeBar、AboutModal、Popover
   views/
     MapStage.tsx               2D/3D 切换 + 懒加载 + WebGL 兜底
     Solar2D.tsx                Canvas 2D 轨道图（纹理球体 sprite、d3-zoom、标签避让、单色探测器符号、轨迹）
     bodySprites.ts             2D 球面 albedo sprite 预烘焙与土星环分层
     ProbeGlyph.tsx             单色线描探测器图标（轨道器 / 飞掠 / 巡视器 / 观测台）
     Solar3D.tsx                Three.js 场景 + DOM 标签/探测器覆盖层 + 两遍渲染与“近看”镜头
-    solar/BodyMeshes.tsx       3D 纹理行星、太阳光晕、土星环、地球云层与大气、地月系统
-    solar/ProbeModels.tsx      选中探测器的按需 3D 模型、调色/朝向/自转与本地程序化环境光
+    solar/BodyMeshes.tsx       3D PBR 行星（运行时派生的法线/海洋粗糙度）、太阳 shader、受光大气、受光土星环、地球云层与地月系统
+    solar/ProbeModels.tsx      选中探测器的按需 3D 模型、PBR 材质分级/微表面、朝向/自转与程序化环境反射
 scripts/probe-models/         3D 模型的一次性离线加工脚本与说明（不参与运行时/CI）
 src/styles/global.css
 tests/
@@ -137,7 +138,9 @@ npm run test:e2e     # 构建 + Playwright：17 个浏览器测试（需要可�
 
 ## 部署到 Cloudflare Pages（零成本）
 
-构建产物是约 17 MB 的纯静态目录。仓库里 [`.github/workflows/ci-deploy.yml`](.github/workflows/ci-deploy.yml) 的行为：
+线上地址：<https://deep-space-tracking-records.pages.dev/>（Cloudflare Pages 项目 `deep-space-tracking-records`）。
+
+构建产物是约 28 MB 的纯静态目录。仓库里 [`.github/workflows/ci-deploy.yml`](.github/workflows/ci-deploy.yml) 的行为：
 
 - **PR / push**：`verify` 跑数据校验、单测、构建、Playwright E2E（含 3D 与移动端）。
 - **push 到 `main`**：部署任务**等待 `verify` 通过**后再实时抓 Horizons、校验、单测、构建，并用 `wrangler pages deploy` 上传 `dist/`。
@@ -146,7 +149,7 @@ npm run test:e2e     # 构建 + Playwright：17 个浏览器测试（需要可�
 一次性上线配置：
 
 1. 把仓库推送到 GitHub（私有仓库可用，`main` 分支；仓库里只应是本项目文件，别带入 `.cache/`、`node_modules/`、`dist/` 或无关大文件）。
-2. 在 Cloudflare 控制台创建一个 **Pages** 项目，类型选 **Direct Upload**（不要连接 Git，也不需要构建命令），名称例如 `deep-space-now`；如果这个全局子域已被占用就换一个名字（如 `deep-space-now-cn`），并记住它——后面访问地址是 `https://<项目名>.pages.dev`。工作流**不会替你创建项目**，只向已有项目上传。
+2. 在 Cloudflare 控制台创建一个 **Pages** 项目，类型选 **Direct Upload**（不要连接 Git，也不需要构建命令），名称例如 `deep-space-tracking-records`；如果这个全局子域已被占用就换一个名字（已有项目请沿用现有名称，避免断链），并记住它——后面访问地址是 `https://<项目名>.pages.dev`。工作流**不会替你创建项目**，只向已有项目上传。
 3. 在 Cloudflare 创建 API Token，权限给 **Cloudflare Pages → Edit**，并找到 Account ID。
 4. 在 GitHub 仓库 Settings → Secrets and variables → Actions 中配置：
    - **Secrets**：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`
@@ -185,7 +188,7 @@ PR 只跑 `verify`，不会部署；未配置 Cloudflare 凭据时，工作流�
 - 科普/展示工具，**不可用于导航、测控或轨道安全分析**。
 - 不接入实时遥测；未来位置是星历预测。
 - 太阳系视图中天体和探测器尺寸经过放大；压缩视图只压缩画面，距离读数始终为真实值。纹理来自公开行星地图，不代表实时云层或光照。
-- **3D 模型是展示用道具**：仅 3D 视图中被选中的已建模任务（15 个任务 / 14 套 GLB，按需加载）显示模型，其余 24 个任务与 2D 视图保持线描符号；LRO 模型只在地月系视图显示；近似轨道模型仍以 `≈` 与虚线光晕标注。模型经减面、贴图压缩与降饱和，尺寸放大，不代表工程构型或真实比例，也不保证与最新任务状态同步。
+- **3D 模型是展示用道具**：仅 3D 视图中被选中的已建模任务（15 个任务 / 14 套 GLB，按需加载）显示模型，其余 24 个任务与 2D 视图保持线描符号；LRO 模型只在地月系视图显示；近似轨道模型仍以 `≈` 与虚线光晕标注。模型经减面、贴图压缩并保留法线/金属度-粗糙度贴图，尺寸放大，不代表工程构型或真实比例，也不保证与最新任务状态同步。
 - **近似轨道不是星历**：`orbit_mode: approx` 的任务使用两体根数、L1/L2 点或表面位置近似，位置误差可能很大（尤其天问二号的相位、天问一号/月船二号的轨道取向与相位），仅用于展示任务大致所在区域；界面以虚线图标、`≈` 与“近似轨道”明确标注。
 - 行星参考轨道来自 J2000 平均轨道根数，仅作参照；位置与轨迹才来自星历。
 - 中国探测器（嫦娥、天问等）目前没有可用的公开实时星历，未收录；没有用模拟位置补位。完整名单与排除原因见 [DATA.md](./DATA.md)。

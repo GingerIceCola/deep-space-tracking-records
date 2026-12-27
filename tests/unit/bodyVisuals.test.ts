@@ -29,6 +29,9 @@ describe('body visual metadata', () => {
         const file = path.join(publicDir, url.replace(/^\/+/, ''));
         expect(fs.existsSync(file), `missing texture ${url}`).toBe(true);
         expect(fs.statSync(file).size).toBeGreaterThan(1000);
+        const small = path.join(publicDir, url.replace('/textures/2k_', '/textures/1k_').replace(/^\/+/, ''));
+        expect(fs.existsSync(small), `missing compact texture ${small}`).toBe(true);
+        expect(fs.statSync(small).size).toBeGreaterThan(500);
       }
     }
   });
@@ -44,5 +47,31 @@ describe('body visual metadata', () => {
     expect(probeGlyphKind({ id: 'jwst', status: 'active', category: 'deep' })).toBe('observatory');
     expect(probeGlyphKind({ id: 'voyager-1', status: 'active', category: 'interstellar' })).toBe('flyby');
     expect(probeGlyphKind({ id: 'lro', status: 'active', category: 'moon' })).toBe('orbiter');
+  });
+
+  it('defines valid PBR and atmosphere profiles', () => {
+    for (const [id, v] of Object.entries(BODY_VISUALS)) {
+      if (v.relief !== undefined) {
+        expect(v.relief, id).toBeGreaterThanOrEqual(0);
+        expect(v.relief, id).toBeLessThanOrEqual(1.2);
+      }
+      if (v.roughness !== undefined) {
+        expect(v.roughness, id).toBeGreaterThan(0);
+        expect(v.roughness, id).toBeLessThanOrEqual(1);
+      }
+      if (v.atmosphere) {
+        expect(v.atmosphere.color, id).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(v.atmosphere.warm, id).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(v.atmosphere.strength, id).toBeGreaterThan(0);
+        expect(v.atmosphere.strength, id).toBeLessThanOrEqual(2);
+        expect(v.atmosphere.scale, id).toBeGreaterThan(1);
+        expect(v.atmosphere.scale, id).toBeLessThanOrEqual(1.2);
+        expect(v.atmosphere.power, id).toBeGreaterThanOrEqual(1);
+        expect(v.atmosphere.power, id).toBeLessThanOrEqual(6);
+      }
+    }
+    expect(BODY_VISUALS.earth.atmosphere).toBeDefined();
+    expect(BODY_VISUALS.sun.atmosphere).toBeUndefined();
+    expect(BODY_VISUALS.moon.atmosphere).toBeUndefined();
   });
 });

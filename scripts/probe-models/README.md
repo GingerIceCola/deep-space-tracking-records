@@ -16,15 +16,18 @@ script therefore:
 - welds and simplifies (dropping normals/UVs on the untextured JWST and OSIRIS-REx meshes, then
   rebuilding crease-aware smooth normals so simplification can actually work);
 - normalises each model to Y-up, aim axis `+Z`, origin at the area-weighted centroid, RMS radius 0.5;
-- desaturates colours, deepens whites, caps metalness / floors roughness and resizes textures to the
-  presentation budget;
-- drops non-base-colour texture slots (normals / metalness / roughness / AO) and rewrites the
-  remaining base-colour maps as graded JPEG (saturation 0.82, brightness 0.93);
+- lightly grades colours (saturation 0.88, gentle highlight roll-off) and grades materials by
+  name / colour: gold, brass and silver foils become metals, solar cells stay glossy dielectrics,
+  black and matte thermal surfaces stay rough; authored metallic-roughness maps stay authoritative;
+- keeps base-colour, normal and metalness/roughness (and occlusion, if present) texture slots,
+  dropping emissive and everything unreferenced; resizes each role to its `texMax` / `normalMax` /
+  `mrMax` budget and re-encodes as JPEG (base colour graded; normal and metalness/roughness at 4:4:4
+  chroma quality 88/86);
 - writes `public/models/probes/{voyager,juno,jwst,parker,osiris-rex,europa-clipper,perseverance,curiosity,mro,lro,ace,wind,dscovr,stereo-a}.glb`.
 
 Textured models that are triangle-soup exports use `stripNormalsKeepUv` (drops normals only, keeps
 UVs) so welding and simplification can work without losing their maps; untextured ones use
-`stripNormals`.
+`stripNormals`. Textures survive pruning only when a material still references them.
 
 ## Sources and credits
 

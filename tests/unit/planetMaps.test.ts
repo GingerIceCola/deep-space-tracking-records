@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ICE_ROUGHNESS,
+  LAND_ROUGHNESS,
+  OCEAN_ROUGHNESS,
+  blurHeight,
+  normalRgbaFromLuma,
+  oceanRoughnessRgba,
+} from '../../src/lib/planetMaps';
+
+function pixelAt(rgba: Uint8Array, w: number, x: number, y: number): [number, number, number, number] {
+  const o = (y * w + x) * 4;
+  return [rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]];
+}
+
+describe('planet detail map derivation', () => {
+  it('keeps a flat height field neutral', () => {
+    const w = 8;
+    const h = 4;
+    const luma = new Float32Array(w * h).fill(0.5);
+    const rgba = normalRgbaFromLuma(luma, w, h, 1);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const [r, g, b, a] = pixelAt(rgba, w, x, y);
+        expect(Math.abs(r - 128)).toBeLessThanOrEqual(1);
+        expect(Math.abs(g - 128)).toBeLessThanOrEqual(1);
+        expect(b).toBe(255);
+        expect(a).toBe(255);
+      }
+    }
+  });
+
+  it('tilts normals toward a slope and fades the relief at the poles', () => {
+    const w = 32;
+    const h = 16;
+    const luma = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) luma[y * w + x] = 1 - x * 0.02;
+    }
+    const rgba = normalRgbaFromLuma(luma, w, h, 1);
+    const equator = pixelAt(rgba, w, 16, 8);
+    const north = pixelAt(rgba, w, 16, 0);
+    // Height decreases to the right, so the normal leans toward +U (red > 128).
+    expect(equator[0]).toBeGreaterThan(138);
+    expect(equator[1]).toBeGreaterThanOrEqual(127);
+    expect(equator[1]).toBeLessThanOrEqual(129);
+    // The blue channel stays near 255 but dips slightly on a sloped surface.
+    expect(equator[2]).toBeGreaterThan(248);
+    // The same slope contributes much less near the pole (equirect pinch).
+    expect(north[0] - 128).toBeLessThan((equator[0] - 128) * 0.35);
+  });
+
+  it('wraps horizontally when blurring', () => {
+    const w = 8;
+    const h = 2;
+    const src = new Float32Array(w * h);
+    for (let x = 0; x < w; x++) src[x] = x === 0 ? 1 : 0;
+    const out = blurHeight(src, w, h, 2, 1);
+    // Energy from x=0 bleeds into both x=1 and the wrapped x=w-1.
+    expect(out[1]).toBeGreaterThan(0);
+    expect(out[w - 1]).toBeGreaterThan(0);
+  });
+
+  it('classifies ocean, land and ice into distinct roughness values', () => {
+    const w = 24;
+    const h = 4;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    const set = (x0: number, x1: number, rgb: [number, number, number]) => {
+      for (let y = 0; y < h; y++) {
+        for (let x = x0; x < x1; x++) {
+          const o = (y * w + x) * 4;
+          rgba[o] = rgb[0];
+          rgba[o + 1] = rgb[1];
+          rgba[o + 2] = rgb[2];
+          rgba[o + 3] = 255;
+        }
+      }
+    };
+    set(0, 9, [18, 54, 128]); // ocean blue
+    set(9, 16, [116, 98, 66]); // land
+    set(16, 24, [238, 242, 248]); // ice
+    const out = oceanRoughnessRgba(rgba, w, h);
+    const ocean = pixelAt(out, w, 3, 1);
+    const land = pixelAt(out, w, 12, 1);
+    const ice = pixelAt(out, w, 21, 1);
+    expect(ocean[1] / 255).toBeCloseTo(OCEAN_ROUGHNESS, 1);
+    expect(land[1] / 255).toBeCloseTo(LAND_ROUGHNESS, 1);
+    expect(ice[1] / 255).toBeCloseTo(ICE_ROUGHNESS, 1);
+    expect(ocean[0]).toBe(ocean[1]);
+    expect(ocean[2]).toBe(ocean[1]);
+    expect(ocean[3]).toBe(255);
+    expect(ocean[1]).toBeLessThan(land[1]);
+    expect(ice[1]).toBeLessThan(land[1]);
+    expect(ice[1]).toBeGreaterThan(ocean[1]);
+  });
+});

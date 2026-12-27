@@ -1,3 +1,4 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AU_KM, EARTH_MOON_VIEW_RADIUS_KM } from '../lib/astro';
 import { CATEGORY_META } from '../lib/catalogMeta';
 import {
@@ -33,6 +34,39 @@ interface Props {
   onOpenAbout: () => void;
 }
 
+function CloseIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function InspectIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M2.2 5.6V2.6h3M10.8 2.6h3v3M13.8 10.4v3h-3M5.2 13.4h-3v-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function ArrowIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function focusListTrigger() {
+  window.requestAnimationFrame(() => {
+    document
+      .querySelector<HTMLButtonElement>('.topbar-actions button[aria-controls="mission-list"]')
+      ?.focus();
+  });
+}
+
 export default function MissionDetail({
   mission,
   probe,
@@ -54,21 +88,37 @@ export default function MissionDetail({
   onOpenAbout,
 }: Props) {
   const selectMission = useAppStore((s) => s.selectMission);
+  const [view, setView] = useState<'summary' | 'dossier'>('summary');
+  const panelRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const dossierBtnRef = useRef<HTMLButtonElement>(null);
+  const fromSizeRef = useRef<{ width: number; height: number } | null>(null);
+  const summaryScrollRef = useRef(0);
+  const focusAfterViewRef = useRef<'summary' | 'dossier' | null>(null);
+
   const meta = CATEGORY_META[mission.category];
   const available = !!probe?.available;
   const short = mission.labelZh ?? mission.nameZh;
   const approx = mission.orbitMode === 'approx';
   const isFuture = available && time > Date.now() + 60_000;
-  const modeLabel = approx ? '近似轨道' : !available ? '无星历' : isFuture ? '预测位置' : isLive && !expired ? '实时推算' : '历史回看';
+
+  const modeLabel = approx
+    ? '≈ 近似轨道'
+    : !available
+      ? '无星历'
+      : isFuture
+        ? '预测位置'
+        : isLive && !expired
+          ? null
+          : '历史回看';
   const modeClass = approx
     ? 'is-approx'
     : !available
       ? 'is-missing'
       : isFuture
         ? 'is-future'
-        : isLive && !expired
-          ? 'is-live'
-          : 'is-past';
+        : 'is-past';
 
   const au = probe ? probe.distEarthKm / AU_KM : 0;
   const helioAU = probe ? probe.distSunKm / AU_KM : 0;
@@ -78,6 +128,7 @@ export default function MissionDetail({
 
   const covText = coverage ? `${formatDate(coverage[0])} — ${formatDate(coverage[1])}` : '未知';
   const coverageCoversAll = coverage && coverage[1] >= time;
+  const statusLabel = mission.status === 'surface' ? '表面巡视' : '在役';
 
   const stats = [
     {
@@ -102,199 +153,315 @@ export default function MissionDetail({
     },
   ];
 
-  return (
-    <aside className="detail-panel" aria-label={`${mission.nameZh} 详情`}>
-      <div className="detail-scroll">
-        <header className="detail-head">
-          <div className="detail-eyebrow">
-            <span>{meta.label}</span>
-            <span className="dot-sep" aria-hidden="true">/</span>
-            <span className="detail-status">{mission.status === 'surface' ? '表面巡视' : '在役'}</span>
-          </div>
-          <button
-            type="button"
-            className="icon-btn detail-close"
-            onClick={() => selectMission(null)}
-            aria-label="关闭详情面板"
-            title="关闭"
-          >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path d="M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-          </button>
-          <h2 className="detail-title">{mission.nameZh}</h2>
-          <p className="detail-en">{mission.nameEn}</p>
-          <p className="detail-agency">
-            {mission.agency} <span className="dot-sep" aria-hidden="true">·</span> 发射 {mission.launchDate}
-            <span className="dot-sep" aria-hidden="true">·</span> 目标 {mission.targetZh}
-          </p>
-          {(modelNeedsEarthMoon && onSwitchEarthMoon) || (canInspectModel && onInspectModel) ? (
-            <button
-              type="button"
-              className={`detail-model-btn ${!modelNeedsEarthMoon && inspecting ? 'is-active' : ''}`}
-              aria-pressed={modelNeedsEarthMoon ? undefined : inspecting}
-              onClick={modelNeedsEarthMoon ? onSwitchEarthMoon : onInspectModel}
-              title={
-                modelNeedsEarthMoon
-                  ? '切到地月系查看这颗探测器的 3D 模型'
-                  : inspecting
-                    ? '退出模型特写，回到全景'
-                    : '在 3D 视图中飞到这颗探测器的模型特写'
-              }
-            >
-              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                <path
-                  d="M2.2 5.6V2.6h3M10.8 2.6h3v3M13.8 10.4v3h-3M5.2 13.4h-3v-3"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.4" />
-              </svg>
-              {modelNeedsEarthMoon
-                ? '切到地月系看 3D 模型'
-                : inspecting
-                  ? '退出模型特写'
-                  : '近看 3D 模型'}
-            </button>
-          ) : null}
-        </header>
+  const heroMetric = stats[0];
+  const secondaryMetrics = [stats[2], stats[3]];
 
-        <section className={`now-card ${available ? '' : 'is-missing'}`} aria-label="当前位置">
-          <div className="now-top">
-            <span className="now-kicker">当前位置</span>
-            <span className={`mode-chip ${modeClass}`}>{modeLabel}</span>
-          </div>
-          {available && probe ? (
+  // Move focus to the inspector when a new mission opens so keyboard users don't
+  // lose their place when the list closes.
+  useEffect(() => {
+    panelRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const openDossier = () => {
+    const el = panelRef.current;
+    if (el) fromSizeRef.current = { width: el.offsetWidth, height: el.offsetHeight };
+    summaryScrollRef.current = scrollRef.current?.scrollTop ?? 0;
+    focusAfterViewRef.current = 'dossier';
+    setView('dossier');
+  };
+
+  const backToSummary = () => {
+    const el = panelRef.current;
+    if (el) fromSizeRef.current = { width: el.offsetWidth, height: el.offsetHeight };
+    focusAfterViewRef.current = 'summary';
+    setView('summary');
+  };
+
+  const closePanel = () => {
+    selectMission(null);
+    focusListTrigger();
+  };
+
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    const from = fromSizeRef.current;
+    fromSizeRef.current = null;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (el && from && !reduce && typeof el.animate === 'function') {
+      const toWidth = el.offsetWidth;
+      const toHeight = el.offsetHeight;
+      if (Math.abs(from.width - toWidth) > 0.5 || Math.abs(from.height - toHeight) > 0.5) {
+        el.animate(
+          [
+            { width: `${from.width}px`, height: `${from.height}px` },
+            { width: `${toWidth}px`, height: `${toHeight}px` },
+          ],
+          { duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        );
+      }
+    }
+    const scroller = scrollRef.current;
+    if (scroller) {
+      scroller.scrollTop = view === 'summary' ? summaryScrollRef.current : 0;
+    }
+    if (focusAfterViewRef.current === view) {
+      if (view === 'dossier') backRef.current?.focus({ preventScroll: true });
+      else dossierBtnRef.current?.focus({ preventScroll: true });
+      focusAfterViewRef.current = null;
+    }
+  }, [view]);
+
+  return (
+    <aside
+      ref={panelRef}
+      className={`detail-panel panel-surface ${view === 'dossier' ? 'is-dossier' : 'is-summary'}`}
+      aria-label={`${mission.nameZh} 详情`}
+      tabIndex={-1}
+    >
+      <div className="detail-scroll" ref={scrollRef}>
+        <div className="detail-view" key={view}>
+          {view === 'summary' ? (
             <>
-              <p className="now-sentence">
-                {short}目前{mission.phaseZh}。
-              </p>
-              <p className="now-sub">
-                距地球约 <strong>{formatKm(probe.distEarthKm)}</strong>
-                <span className="now-sub-aux">{formatAU(au)}</span>
-              </p>
+              <header className="detail-head">
+                <button
+                  type="button"
+                  className="icon-btn detail-close"
+                  onClick={closePanel}
+                  aria-label="关闭详情面板"
+                  title="关闭"
+                >
+                  <CloseIcon />
+                </button>
+                <p className="detail-meta-line">
+                  {statusLabel} <span className="dot-sep" aria-hidden="true">·</span> 目标 {mission.targetZh}
+                </p>
+                <h2 className="detail-title">{mission.nameZh}</h2>
+                <p className="detail-en">{mission.nameEn}</p>
+              </header>
+
+              {modeLabel && (
+                <div className="summary-flags">
+                  <span className={`mode-chip ${modeClass}`}>{modeLabel}</span>
+                </div>
+              )}
+
+              <section className="summary-metrics" aria-label="关键数据">
+                <div className="summary-hero">
+                  <span className="summary-label">{heroMetric.label}</span>
+                  <div className="summary-value-row">
+                    <span className="summary-value">{heroMetric.value}</span>
+                    {heroMetric.sub && <span className="summary-sub">{heroMetric.sub}</span>}
+                  </div>
+                </div>
+                <div className="summary-row">
+                  {secondaryMetrics.map((s) => (
+                    <div className="summary-metric" key={s.label}>
+                      <span className="summary-label">{s.label}</span>
+                      <span className="summary-metric-value">{s.value}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {!available ? (
+                <div className="summary-notice" role="note">
+                  <p>这个时刻没有公开星历。</p>
+                  <p className="summary-notice-sub">
+                    {short}的公开星历覆盖 {covText}；超出范围不显示位置，也不做无依据的外推。
+                  </p>
+                  {coverage && (
+                    <p className="summary-notice-meta">
+                      可查看至 {formatDate(coverage[1])} {formatTime(coverage[1])}
+                    </p>
+                  )}
+                </div>
+              ) : outOfView ? (
+                <div className="summary-notice out-of-view-box" role="note">
+                  <p>
+                    {outOfEarthMoon
+                      ? `当前在地月系视野之外（距地约 ${formatKm(probe!.distEarthKm)}）`
+                      : `当前已飞出内太阳系视野（距太阳约 ${formatAU(helioAU)}）`}
+                  </p>
+                  <button type="button" className="link-btn" onClick={onShowInView}>
+                    切到太阳系全景
+                  </button>
+                </div>
+              ) : null}
+
+              <div className="summary-actions">
+                {(modelNeedsEarthMoon && onSwitchEarthMoon) || (canInspectModel && onInspectModel) ? (
+                  <button
+                    type="button"
+                    className={`btn-primary detail-model-btn ${!modelNeedsEarthMoon && inspecting ? 'is-active' : ''}`}
+                    aria-pressed={modelNeedsEarthMoon ? undefined : inspecting}
+                    onClick={modelNeedsEarthMoon ? onSwitchEarthMoon : onInspectModel}
+                    title={
+                      modelNeedsEarthMoon
+                        ? '切到地月系查看这颗探测器的 3D 模型'
+                        : inspecting
+                          ? '退出模型特写，回到全景'
+                          : '在 3D 视图中飞到这颗探测器的模型特写'
+                    }
+                  >
+                    <InspectIcon />
+                    {modelNeedsEarthMoon
+                      ? '切到地月系看 3D 模型'
+                      : inspecting
+                        ? '退出模型特写'
+                        : '近看 3D 模型'}
+                  </button>
+                ) : null}
+                <button
+                  ref={dossierBtnRef}
+                  type="button"
+                  className="btn-secondary detail-dossier-btn"
+                  onClick={openDossier}
+                >
+                  完整档案
+                  <ArrowIcon />
+                </button>
+              </div>
             </>
           ) : (
-            <div className="now-missing-box">
-              <p className="now-sentence">这个时刻没有公开星历。</p>
-              <p className="now-sub">
-                {short}的公开星历覆盖 {covText}；超出范围不显示位置，也不做无依据的外推。
-              </p>
-              {coverage && (
-                <p className="now-meta">
-                  可查看至 {formatDate(coverage[1])} {formatTime(coverage[1])}
-                </p>
-              )}
-            </div>
-          )}
-
-          {outOfView && (
-            <div className="out-of-view-box" role="note">
-              <p>
-                {outOfEarthMoon
-                  ? `当前在地月系视野之外（距地约 ${formatKm(probe!.distEarthKm)}）`
-                  : `当前已飞出内太阳系视野（距太阳约 ${formatAU(helioAU)}）`}
-              </p>
-              <button type="button" className="link-btn" onClick={onShowInView}>
-                切到太阳系全景
-              </button>
-            </div>
-          )}
-        </section>
-
-        <div className="stat-grid">
-          {stats.map((s) => (
-            <div className="stat-card" key={s.label}>
-              <span className="stat-label">{s.label}</span>
-              <span className="stat-value">{s.value}</span>
-              {s.sub && <span className="stat-sub">{s.sub}</span>}
-            </div>
-          ))}
-        </div>
-
-        <section className="detail-section">
-          <h3>关于任务</h3>
-          <p className="detail-summary">{mission.summary}</p>
-          {mission.dataNote && <p className="detail-datanote">{mission.dataNote}</p>}
-        </section>
-
-        <section className="detail-section">
-          <h3>里程碑</h3>
-          <ol className="milestones">
-            {mission.milestones.map((ms, i) => (
-              <li key={`${ms.date}-${ms.title}-${i}`}>
-                <span className="ms-date">{ms.date}</span>
-                <span className="ms-dot" aria-hidden="true" />
-                <span className="ms-body">
-                  <strong>{ms.title}</strong>
-                </span>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section className="detail-section coverage-section">
-          <h3>{approx ? '轨道与来源' : '星历与轨迹'}</h3>
-          {approx && mission.orbitNote && <p className="detail-datanote orbit-note">{mission.orbitNote}</p>}
-          <dl className="coverage-list">
-            {approx ? (
-              <div>
-                <dt>轨道来源</dt>
-                <dd>公开根数 · 近似外推（非星历）</dd>
-              </div>
-            ) : (
-              <div>
-                <dt>星历覆盖</dt>
-                <dd>
-                  {covText}
-                  {coverage && !coverageCoversAll && <span className="coverage-warn">所选时刻超出</span>}
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt>状态核验</dt>
-              <dd>{mission.statusChecked}</dd>
-            </div>
-            {trackNote && (
-              <div>
-                <dt>{approx ? '轨迹范围' : '历史轨迹'}</dt>
-                <dd>{trackNote}</dd>
-              </div>
-            )}
-          </dl>
-        </section>
-
-        {twinMission && (
-          <button type="button" className="twin-link" onClick={() => onPickTwin(twinMission.id)}>
-            <span>查看双子探测器 · {twinMission.nameZh}</span>
-            <span aria-hidden="true">→</span>
-          </button>
-        )}
-
-        <section className="detail-section sources">
-          <h3>来源</h3>
-          <ul>
-            {mission.sources.map((s) => (
-              <li key={s.url}>
-                <a href={s.url} target="_blank" rel="noreferrer noopener">
-                  {s.label}
-                  <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-                    <path d="M4 2h6v6M10 2L2.5 9.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+            <>
+              <div className="dossier-top">
+                <button
+                  ref={backRef}
+                  type="button"
+                  className="dossier-back"
+                  onClick={backToSummary}
+                  aria-label="返回摘要"
+                >
+                  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                    <path d="M10 3.5L5.5 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
+                  摘要
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn detail-close"
+                  onClick={closePanel}
+                  aria-label="关闭详情面板"
+                  title="关闭"
+                >
+                  <CloseIcon />
+                </button>
+              </div>
 
-        <footer className="detail-foot">
-          <button type="button" className="link-btn" onClick={onOpenAbout}>
-            数据来源、精度与比例说明
-          </button>
-        </footer>
+              <header className="dossier-head">
+                <span className="dossier-kicker">完整档案 · {meta.label}</span>
+                <h2 className="detail-title">{mission.nameZh}</h2>
+                <p className="detail-en">{mission.nameEn}</p>
+                <p className="detail-agency">
+                  {mission.agency} <span className="dot-sep" aria-hidden="true">·</span> 发射 {mission.launchDate}
+                  <span className="dot-sep" aria-hidden="true">·</span> 目标 {mission.targetZh}
+                </p>
+                {modeLabel && (
+                  <div className="summary-flags">
+                    <span className={`mode-chip ${modeClass}`}>{modeLabel}</span>
+                  </div>
+                )}
+              </header>
+
+              <section className="detail-section">
+                <h3>关于任务</h3>
+                <p className="detail-phase">当前阶段 · {mission.phaseZh}</p>
+                <p className="detail-summary">{mission.summary}</p>
+                {mission.dataNote && <p className="detail-datanote">{mission.dataNote}</p>}
+              </section>
+
+              <section className="detail-section">
+                <h3>完整数据</h3>
+                <dl className="dossier-stats">
+                  {stats.map((s) => (
+                    <div key={s.label}>
+                      <dt>{s.label}</dt>
+                      <dd>
+                        <span className="dossier-stat-value">{s.value}</span>
+                        {s.sub && <span className="dossier-stat-sub">{s.sub}</span>}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+
+              <section className="detail-section">
+                <h3>里程碑</h3>
+                <ol className="milestones">
+                  {mission.milestones.map((ms, i) => (
+                    <li key={`${ms.date}-${ms.title}-${i}`}>
+                      <span className="ms-date">{ms.date}</span>
+                      <span className="ms-dot" aria-hidden="true" />
+                      <span className="ms-body">
+                        <strong>{ms.title}</strong>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+
+              <section className="detail-section coverage-section">
+                <h3>{approx ? '轨道与来源' : '星历与轨迹'}</h3>
+                {approx && mission.orbitNote && <p className="detail-datanote orbit-note">{mission.orbitNote}</p>}
+                <dl className="coverage-list">
+                  {approx ? (
+                    <div>
+                      <dt>轨道来源</dt>
+                      <dd>公开根数 · 近似外推（非星历）</dd>
+                    </div>
+                  ) : (
+                    <div>
+                      <dt>星历覆盖</dt>
+                      <dd>
+                        {covText}
+                        {coverage && !coverageCoversAll && <span className="coverage-warn">所选时刻超出</span>}
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>状态核验</dt>
+                    <dd>{mission.statusChecked}</dd>
+                  </div>
+                  {trackNote && (
+                    <div>
+                      <dt>{approx ? '轨迹范围' : '历史轨迹'}</dt>
+                      <dd>{trackNote}</dd>
+                    </div>
+                  )}
+                </dl>
+              </section>
+
+              {twinMission && (
+                <button type="button" className="twin-link" onClick={() => onPickTwin(twinMission.id)}>
+                  <span>查看双子探测器 · {twinMission.nameZh}</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              )}
+
+              <section className="detail-section sources">
+                <h3>来源</h3>
+                <ul>
+                  {mission.sources.map((s) => (
+                    <li key={s.url}>
+                      <a href={s.url} target="_blank" rel="noreferrer noopener">
+                        {s.label}
+                        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                          <path d="M4 2h6v6M10 2L2.5 9.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              <footer className="detail-foot">
+                <button type="button" className="link-btn" onClick={onOpenAbout}>
+                  数据来源、精度与比例说明
+                </button>
+              </footer>
+            </>
+          )}
+        </div>
       </div>
     </aside>
   );

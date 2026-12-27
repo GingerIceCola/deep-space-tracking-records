@@ -48,19 +48,35 @@ const CONFIG = {
     stripNormalsKeepUv: true, creaseDeg: 46,
     simplify: { ratio: 0.16, error: 1.0, targetTris: 36000 },
     texMax: { default: 512, clipper_solar_cells_albedo: 1024 },
+    normalMax: {
+      default: 256,
+      clipper_solar_cells_chassis: 512,
+      clipper_blanket_hard: 512,
+      clipper_blanket_hidable: 512,
+      clipper_blanket_soft: 512,
+      clipper_bus_exposed: 512,
+      clipper_telecom: 512,
+    },
+    mrMax: { default: 256, clipper_solar_cells_chassis: 512 },
   },
   perseverance: {
     src: 'perseverance-vtad.glb', out: 'perseverance.glb', rotX: 0, rotY: 0,
     stripNormalsKeepUv: true, creaseDeg: 46,
     simplify: { ratio: 0.18, error: 1.0, targetTris: 38000 },
     texMax: { default: 512 },
+    normalMax: { default: 512 },
+    mrMax: { default: 512 },
   },
   curiosity: {
     src: 'curiosity.glb', out: 'curiosity.glb', rotX: 0, rotY: 0,
     simplify: { ratio: 0.65, error: 1.0, targetTris: 34000 }, texMax: { default: 512 },
+    normalMax: { default: 512 },
+    mrMax: { default: 512 },
   },
   mro: {
     src: 'mro-vtad.glb', out: 'mro.glb', rotX: 90, rotY: 0, simplify: null, texMax: { default: 512 },
+    normalMax: { default: 512 },
+    mrMax: { default: 512 },
   },
   lro: {
     src: 'lro-a.glb', out: 'lro.glb', rotX: 0, rotY: 0,
@@ -114,45 +130,92 @@ const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 function gradeColor(rgba) {
   const a = rgba[3] ?? 1;
   let rgb = [rgba[0], rgba[1], rgba[2]].map((c) => clamp01(linearToSrgb(c)));
-  // Perceptual desaturation: pull each channel toward its luma.
+  // Light perceptual desaturation so gold foil and solar cells keep their hue.
   let l = lum(...rgb);
-  rgb = rgb.map((c) => l + (c - l) * 0.78);
-  // Compress highlights that made colour-only NASA parts read as pure white.
+  rgb = rgb.map((c) => l + (c - l) * 0.88);
+  // Gently tame pure-white highlights without darkening the whole part.
   l = lum(...rgb);
   let k = 1;
-  if (l > 0.5) k = 0.87 - (l - 0.5) * 0.3;
-  else if (l < 0.12) k = 1.06;
+  if (l > 0.55) k = 0.97 - (l - 0.55) * 0.32;
+  else if (l < 0.1) k = 1.05;
   rgb = rgb.map((c) => clamp01(c * k));
   // Barely warm the neutrals so they sit with the paper/terracotta palette.
   rgb = [clamp01(rgb[0] * 1.012), rgb[1], clamp01(rgb[2] * 0.988)];
   return [...rgb.map(srgbToLinear), a];
 }
 
+/** Warm, fairly saturated base colours usually mean gold/brass foil or anodised metal. */
+function warmMetalColor(f) {
+  const [r, g, b] = f;
+  const l = lum(r, g, b);
+  if (l < 0.035 || l > 0.82) return false;
+  return r >= g * 0.98 && g >= b * 0.9 && r - b > 0.09 && (r - Math.min(g, b)) / Math.max(r, 1e-4) > 0.22;
+}
+
 function gradeMaterial(mat) {
   const name = (mat.getName() || 'material').toLowerCase();
-  let metal = 0.06, rough = 0.68;
-  if (/(gold|silver|bronze|brass|copper|metal|foil|dish|shiny|puck|reflect|tpp|alumin|chrome)/.test(name)) {
-    metal = 0.42; rough = 0.44;
-    if (/(gold|silver|reflect|mirror)/.test(name)) { metal = 0.5; rough = 0.38; }
+  const factor = mat.getBaseColorFactor();
+  const hasBaseTex = !!mat.getBaseColorTexture();
+  const hasMR = !!mat.getMetallicRoughnessTexture();
+  const hasNormal = !!mat.getNormalTexture();
+  const warm = warmMetalColor(factor);
+
+  // Start from a painted/coated dielectric; material names then move toward
+  // metal, glossy solar cells or matte black thermal surfaces.
+  let metal = hasBaseTex ? 0.16 : 0.26;
+  let rough = hasBaseTex ? 0.58 : 0.52;
+  if (/glass|lens/.test(name)) {
+    metal = 0; rough = 0.12;
+  } else if (/(black|dark).*(alumin|anod)|alumin.*(black|dark)/.test(name)) {
+    metal = 0.62; rough = 0.4;
+  } else if (/krinkle/.test(name)) {
+    metal = /black/.test(name) ? 0.08 : 0.55;
+    rough = /black/.test(name) ? 0.68 : 0.46;
+  } else if (/solar|gpmcore/.test(name)) {
+    if (/backing|back(?!.*box)/.test(name) && !/frame/.test(name)) { metal = 0.08; rough = 0.68; }
+    else if (/frame|trim|gold|bronze/.test(name)) { metal = 0.82; rough = 0.36; }
+    else { metal = 0.2; rough = 0.32; }
+  } else if (/(white|lambert|default|paint)/.test(name)) {
+    metal = 0.08; rough = 0.62;
+  } else if (/(black|matte|dark|rubber|velcro|blanket|purpley)/.test(name)) {
+    metal = 0.06; rough = 0.72;
+  } else if (/(gold|bronze|brass|copper)/.test(name) || (warm && !/sun|tile|thermal/.test(name))) {
+    metal = 0.87; rough = 0.37;
+  } else if (/(silver|alumin|chrome|steel|titanium|metal|foil|dish|shiny|reflect|mirror|puck)/.test(name)) {
+    metal = 0.78; rough = 0.38;
+  } else if (/thermal|radiator|insul/.test(name)) {
+    metal = 0.55; rough = 0.48;
   }
-  if (/(solar|panel|gpmcore)/.test(name)) { metal = 0.26; rough = 0.42; }
-  if (/(black|matte|dark|rubber|velcro|krinkle|paint|blanket|glass)/.test(name)) { metal = 0.02; rough = 0.8; }
-  if (/(white|lambert|default)/.test(name) && !/(black|foil|gold|silver)/.test(name)) { metal = 0.04; rough = 0.72; }
+  // Textured MLI blankets (Europa Clipper) are aluminium-kapton laminates.
+  if (/blanket/.test(name) && hasNormal) { metal = 0.82; rough = 0.32; }
+  // Foil layers keep a metallic sheen even when the colour is a tinted kapton.
+  if (/foil/.test(name) && !/black/.test(name)) {
+    metal = Math.max(metal, 0.72);
+    rough = Math.min(rough, 0.42);
+  }
+  // Glossy solar cells on rovers and probes.
+  if (/^(solar_panels|shiny_panels)$/.test(name)) { metal = 0.2; rough = 0.26; }
+  // Specific named parts where the generic keywords are ambiguous.
+  if (/\bwheels\b/.test(name)) { metal = 0.78; rough = 0.36; }
+  if (/\b(spring|hub)\b/.test(name)) { metal = 0.72; rough = 0.4; }
+  // Fully textured metallic-roughness materials carry their own values.
+  if (hasMR) {
+    metal = mat.getMetallicFactor();
+    rough = mat.getRoughnessFactor();
+  }
   const mode = mat.getAlphaMode();
-  const hasTex = !!mat.getBaseColorTexture();
   // None of the first-batch parts rely on cut-out transparency; force OPAQUE so
   // stray MASK/BLEND artifacts in the NASA export cannot introduce sorting flicker.
   if (mode !== 'OPAQUE') mat.setAlphaMode('OPAQUE');
-  if (hasTex) {
+  if (hasBaseTex) {
     mat.setBaseColorFactor([1, 1, 1, 1]);
   } else {
-    const f = mat.getBaseColorFactor();
-    const g = gradeColor(f);
+    const g = gradeColor(factor);
     mat.setBaseColorFactor([g[0], g[1], g[2], 1]);
   }
   mat.setMetallicFactor(clamp01(metal));
-  mat.setRoughnessFactor(Math.min(0.9, Math.max(0.3, rough)));
-  return { name, metal, rough, hasTex };
+  mat.setRoughnessFactor(Math.min(1, Math.max(0.1, rough)));
+  return { name, metal, rough, hasTex: hasBaseTex, maps: `${hasBaseTex ? 'B' : ''}${hasNormal ? 'N' : ''}${hasMR ? 'MR' : ''}` };
 }
 
 // ---------- geometry helpers ----------
@@ -383,34 +446,56 @@ async function processOne(key, cfg) {
   }
   if (bad) console.log(`  WARNING: ${bad} primitives missing normals or non-triangle mode`);
 
-  // Materials: desaturate, deepen whites, add restrained metalness.
+  // Materials: keep authored PBR maps, grade colours and converge factors.
   for (const mat of root.listMaterials()) {
     const info = gradeMaterial(mat);
-    for (const slot of ['NormalTexture', 'OcclusionTexture', 'EmissiveTexture', 'MetallicRoughnessTexture']) {
-      const setter = mat['set' + slot];
-      if (typeof setter === 'function' && mat['get' + slot]()) setter.call(mat, null);
-    }
-    console.log(`  mat ${info.name}: metal ${info.metal.toFixed(2)} rough ${info.rough.toFixed(2)}${info.hasTex ? ' tex' : ''}`);
+    if (mat.getEmissiveTexture()) mat.setEmissiveTexture(null);
+    mat.setEmissiveFactor([0, 0, 0]);
+    console.log(`  mat ${info.name}: metal ${info.metal.toFixed(2)} rough ${info.rough.toFixed(2)}${info.maps ? ' ' + info.maps : ''}`);
   }
 
-  // Textures: only base-colour textures still referenced by materials matter.
-  const usedTextures = new Set(root.listMaterials().map((m) => m.getBaseColorTexture()).filter(Boolean));
+  // Texture budget: keep the maps that carry material identity (base colour,
+  // normals, metalness/roughness, occlusion) and drop everything unreferenced.
+  const baseTex = new Set();
+  const normalTex = new Set();
+  const mrTex = new Set();
+  const aoTex = new Set();
+  for (const mat of root.listMaterials()) {
+    if (mat.getBaseColorTexture()) baseTex.add(mat.getBaseColorTexture());
+    if (mat.getNormalTexture()) normalTex.add(mat.getNormalTexture());
+    if (mat.getMetallicRoughnessTexture()) mrTex.add(mat.getMetallicRoughnessTexture());
+    const ao = mat.getOcclusionTexture();
+    if (ao && !mrTex.has(ao)) aoTex.add(ao);
+  }
+  const usedTextures = new Set([...baseTex, ...normalTex, ...mrTex, ...aoTex]);
+  for (const tex of root.listTextures()) {
+    if (!usedTextures.has(tex)) tex.dispose();
+  }
   for (const tex of usedTextures) {
     const img = tex.getImage();
     if (!img) continue;
     const name = tex.getName() || '';
     const meta = await sharp(Buffer.from(img)).metadata();
-    const overrideKey = Object.keys(cfg.texMax).find((k) => k !== 'default' && name.includes(k));
-    const maxSize = (overrideKey ? cfg.texMax[overrideKey] : cfg.texMax.default) ?? 512;
-    let p = sharp(Buffer.from(img))
-      .rotate()
-      .resize({ width: maxSize, height: maxSize, fit: 'inside', withoutEnlargement: true });
+    const role = baseTex.has(tex) ? 'base' : normalTex.has(tex) ? 'normal' : mrTex.has(tex) ? 'mr' : 'ao';
+    const table = role === 'base' ? cfg.texMax : role === 'normal' ? cfg.normalMax : role === 'mr' ? cfg.mrMax : cfg.aoMax;
+    const overrideKey = table ? Object.keys(table).find((k) => k !== 'default' && name.includes(k)) : undefined;
+    const fallback = role === 'base' ? 512 : role === 'normal' ? 512 : 256;
+    const maxSize = (overrideKey ? table[overrideKey] : table?.default) ?? fallback;
     const before = img.byteLength;
-    p = p.modulate({ saturation: 0.82, brightness: 0.93 });
-    const buf = await p.jpeg({ quality: 83, chromaSubsampling: '4:2:0' }).toBuffer();
+    let pipe = sharp(Buffer.from(img));
+    if (role === 'base') pipe = pipe.rotate();
+    pipe = pipe.resize({ width: maxSize, height: maxSize, fit: 'inside', withoutEnlargement: true });
+    let buf;
+    if (role === 'base') {
+      pipe = pipe.modulate({ saturation: 0.9, brightness: 0.97 });
+      buf = await pipe.jpeg({ quality: 84, chromaSubsampling: '4:2:0' }).toBuffer();
+    } else {
+      // 4:4:4 keeps all three components aligned; normals use a higher quality.
+      buf = await pipe.jpeg({ quality: role === 'normal' ? 88 : 86, chromaSubsampling: '4:4:4' }).toBuffer();
+    }
     tex.setMimeType('image/jpeg');
     tex.setImage(new Uint8Array(buf));
-    console.log(`  tex ${name || '?'}: ${meta.width}x${meta.height} ${meta.format} ${(before / 1024).toFixed(0)}KB → ${(buf.byteLength / 1024).toFixed(0)}KB`);
+    console.log(`  tex[${role}] ${name || '?'}: ${meta.width}x${meta.height} ${meta.format} ${(before / 1024).toFixed(0)}KB → ${(buf.byteLength / 1024).toFixed(0)}KB @${maxSize}`);
   }
 
   await doc.transform(dedup(), prune({ keepLeaves: false, keepAttributes: false }), quantize());

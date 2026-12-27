@@ -1,9 +1,9 @@
 {
-  "name": "deep-space-now",
+  "name": "deep-space-tracking-records",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "深空去向 — 用公开星历追踪现役月球与深空探测器",
+  "description": "Deep Space Tracking & Records (DSTR) — 用公开星历追踪现役月球与深空探测器",
   "engines": {
     "node": ">=22.12"
   },
@@ -21,8 +21,7 @@
     "data:all": "npm run data:snapshot && npm run data:history && npm run data:validate"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.3.1",
-    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@fontsource-variable/inter": "^6.0.0",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "d3-selection": "^3.0.1",

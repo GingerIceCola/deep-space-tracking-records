@@ -1,64 +1,68 @@
 import { useAppStore } from '../store/useAppStore';
 
-export default function TopBar() {
-  const view = useAppStore((s) => s.view);
-  const setView = useAppStore((s) => s.setView);
+interface Props {
+  missionCount: number;
+}
+
+export default function TopBar({ missionCount }: Props) {
   const setAboutOpen = useAppStore((s) => s.setAboutOpen);
   const setListOpen = useAppStore((s) => s.setListOpen);
   const listOpen = useAppStore((s) => s.listOpen);
+  const resetView = useAppStore((s) => s.resetView);
 
   return (
     <header className="topbar">
-      <div className="brand">
-        <span className="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
-            <circle cx="16" cy="16" r="3.1" fill="currentColor" />
-            <ellipse cx="16" cy="16" rx="12.5" ry="5" stroke="currentColor" strokeWidth="1.1" transform="rotate(-24 16 16)" />
-            <ellipse cx="16" cy="16" rx="8.6" ry="3.4" stroke="currentColor" strokeWidth="0.9" opacity="0.5" transform="rotate(38 16 16)" />
-            <circle cx="26.6" cy="10.4" r="1.5" fill="var(--accent)" />
-          </svg>
-        </span>
-        <div className="brand-text">
-          <h1 className="brand-name">深空去向</h1>
-          <span className="brand-sub">DEEP SPACE NOW</span>
-        </div>
-      </div>
-
-      <div className="view-switch" role="group" aria-label="视图模式">
+      <h1 className="brand">
         <button
           type="button"
-          aria-pressed={view === '2d'}
-          className={view === '2d' ? 'is-active' : ''}
-          onClick={() => setView('2d')}
+          className="brand-home"
+          onClick={resetView}
+          aria-label="DSTR · 回到初始视图"
+          title="回到初始视图"
         >
-          2D 轨道图
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+              <circle cx="16" cy="16" r="2.8" fill="currentColor" />
+              <ellipse cx="16" cy="16" rx="12.5" ry="5" stroke="currentColor" strokeWidth="1.15" transform="rotate(-24 16 16)" />
+              <ellipse cx="16" cy="16" rx="8.4" ry="3.3" stroke="currentColor" strokeWidth="1" opacity="0.55" transform="rotate(38 16 16)" />
+              <circle cx="26.6" cy="10.4" r="1.6" fill="var(--accent)" />
+            </svg>
+          </span>
+          <span className="brand-name">DSTR</span>
+          <span className="sr-only">Deep Space Tracking &amp; Records</span>
         </button>
-        <button
-          type="button"
-          aria-pressed={view === '3d'}
-          className={view === '3d' ? 'is-active' : ''}
-          onClick={() => setView('3d')}
-        >
-          3D 轨道图
-        </button>
-      </div>
+      </h1>
 
-      <div className="topbar-right">
+      <div className="topbar-actions chrome-surface">
         <button
           type="button"
-          className="ghost-btn mobile-list-btn"
+          className={`top-action ${listOpen ? 'is-active' : ''}`}
           onClick={() => setListOpen(!listOpen)}
           aria-expanded={listOpen}
           aria-controls="mission-list"
           aria-label={listOpen ? '关闭探测器列表' : '打开探测器列表'}
+          title={listOpen ? '关闭探测器列表' : '打开探测器列表'}
         >
-          探测器
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M10.3 10.3L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          <span className="top-action-label">探测器</span>
+          <span className="top-action-count">{missionCount}</span>
         </button>
-        <span className="topbar-note" title="位置来自公开星历或明确标注的近似轨道，不是探测器发回的实时遥测">
-          星历与近似轨道 · 非实时遥测
-        </span>
-        <button type="button" className="ghost-btn" onClick={() => setAboutOpen(true)} aria-label="打开数据说明">
-          数据说明
+        <span className="top-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="top-action top-action-icon"
+          onClick={() => setAboutOpen(true)}
+          aria-label="数据说明"
+          title="数据说明"
+        >
+          <svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+            <path d="M8 7.2v3.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <circle cx="8" cy="4.9" r="0.85" fill="currentColor" />
+          </svg>
         </button>
       </div>
     </header>
