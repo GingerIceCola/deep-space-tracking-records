@@ -115,11 +115,11 @@ describe('committed baseline data', () => {
     }
   });
 
-  it('ships fine planet-centred local tracks for short-period orbiters', () => {
+  it('ships fine planet-centred local tracks for orbiters in planetary systems', () => {
     const localIndex = localTrackIndexSchema.parse(
       JSON.parse(fs.readFileSync(path.join(dataDir, 'tracks/local/index.json'), 'utf8')),
     );
-    expect(localIndex.tracks.length).toBeGreaterThanOrEqual(6);
+    expect(localIndex.tracks.length).toBeGreaterThanOrEqual(7);
     for (const entry of localIndex.tracks) {
       const track = localTrackSchema.parse(
         JSON.parse(fs.readFileSync(path.join(dataDir, 'tracks/local', `${entry.id}.json`), 'utf8')),
@@ -128,7 +128,8 @@ describe('committed baseline data', () => {
       expect(track.center).toBe(entry.center);
       expect(track.points[0][0]).toBe(manifest.window.start);
       expect(track.points[track.points.length - 1][0]).toBe(manifest.window.end);
-      expect(entry.stepMs).toBeLessThanOrEqual((entry.approx ? 45 : 20) * 60_000);
+      const longPeriod = (entry.periodSec ?? 0) > 96 * 3600;
+      expect(entry.stepMs).toBeLessThanOrEqual((longPeriod ? 30 : entry.approx ? 45 : 20) * 60_000);
       expect(track.points.every((p) => p.every(Number.isFinite))).toBe(true);
     }
   });

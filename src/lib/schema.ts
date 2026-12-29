@@ -143,6 +143,8 @@ export const localTrackSchema = z.object({
   start: z.number(),
   end: z.number(),
   stepMs: z.number().positive(),
+  /** Two-body orbital period (seconds) used to show a single orbit instead of every lap in the window. */
+  periodSec: z.number().positive().optional(),
   approx: z.boolean().optional(),
   note: z.string().optional(),
   points: z.array(z.array(z.number()).length(4)).min(1),
@@ -155,6 +157,7 @@ export const localTrackIndexEntrySchema = z.object({
   start: z.number(),
   end: z.number(),
   stepMs: z.number().positive(),
+  periodSec: z.number().positive().optional(),
   approx: z.boolean().optional(),
 });
 

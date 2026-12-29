@@ -1,10 +1,10 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Line } from '@react-three/drei';
 import { BODY_VISUALS } from '../../lib/bodyVisuals';
 import { satelliteAngleRad, type SatelliteDef } from '../../lib/satellites';
-import { satelliteTextureSet } from '../../lib/satelliteTextures';
+import { satelliteTextureSetAsync, type MoonTextureQuality, type MoonTextureSet } from '../../lib/satelliteTextures';
 import type { PlanetSystemLayout } from '../../lib/systemView';
 import {
   Atmosphere,
@@ -23,17 +23,16 @@ interface MoonMaterialMaps {
 
 const moonCanvasCache = new Map<string, MoonMaterialMaps>();
 
-/** Procedural albedo + normal + roughness CanvasTextures for one moon/quality (cached). */
-function proceduralMoonTextures(
+/** Converts a generated moon canvas set into cached Three.js textures. */
+function moonMaterialFromSet(
   id: string,
-  quality: 'standard' | 'hi',
+  quality: MoonTextureQuality,
+  set: MoonTextureSet,
   anisotropy: number,
-): MoonMaterialMaps | null {
+): MoonMaterialMaps {
   const key = `${id}:${quality}`;
   const cached = moonCanvasCache.get(key);
   if (cached) return cached;
-  const set = satelliteTextureSet(id, quality);
-  if (!set) return null;
   const map = new THREE.CanvasTexture(set.albedo);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
@@ -88,16 +87,29 @@ function MoonSphere({
   const maxAnisotropy = Math.min(16, gl.capabilities.getMaxAnisotropy() || 8);
   const visual = BODY_VISUALS[def.id];
   const realTexture = visual?.texture ? textures[visual.texture] : undefined;
-  const material = useMemo<MoonMaterialMaps | null>(() => {
+  const [material, setMaterial] = useState<MoonMaterialMaps | null>(null);
+  useEffect(() => {
     if (realTexture) {
-      return {
+      setMaterial({
         map: realTexture,
         normalMap: detail?.normalMap,
         roughnessMap: detail?.roughnessMap,
-      };
+      });
+      return;
     }
-    return proceduralMoonTextures(def.id, detailed ? 'hi' : 'standard', maxAnisotropy);
-  }, [def.id, realTexture, detail, maxAnisotropy, detailed]);
+    let alive = true;
+    // One idle-slice generation per moon; the sphere paints in its fallback
+    // colour immediately instead of blocking the first frame on noise/craters.
+    const quality: MoonTextureQuality = lite || !detailed ? 'low' : 'standard';
+    const cancel = satelliteTextureSetAsync(def.id, quality, (set) => {
+      if (!alive || !set) return;
+      setMaterial(moonMaterialFromSet(def.id, quality, set, maxAnisotropy));
+    });
+    return () => {
+      alive = false;
+      cancel();
+    };
+  }, [def.id, realTexture, detail, maxAnisotropy, detailed, lite]);
 
   const map = material?.map ?? null;
   const normalMap = lite ? undefined : material?.normalMap;
@@ -116,9 +128,10 @@ function MoonSphere({
           <sphereGeometry args={[radius, segments, Math.max(8, Math.round(segments / 2))]} />
           {map ? (
             lite ? (
-              <meshLambertMaterial map={map} />
+              <meshLambertMaterial key="moon-map-lite" map={map} />
             ) : (
               <meshStandardMaterial
+                key={`moon-map-${normalMap ? 'n' : ''}${roughnessMap ? 'r' : ''}`}
                 map={map}
                 normalMap={normalMap}
                 roughnessMap={roughnessMap}
@@ -127,9 +140,10 @@ function MoonSphere({
               />
             )
           ) : lite ? (
-            <meshLambertMaterial color={visual?.fallback ?? def.color} />
+            <meshLambertMaterial key="moon-fallback-lite" color={visual?.fallback ?? def.color} />
           ) : (
             <meshStandardMaterial
+              key="moon-fallback"
               color={visual?.fallback ?? def.color}
               roughness={visual?.roughness ?? 0.94}
               metalness={0}

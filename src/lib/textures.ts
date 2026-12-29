@@ -53,28 +53,69 @@ export interface ImagesState {
 /** React hook returning the subset of images that have loaded so far. */
 export function useImages(urls: string[]): ImagesState {
   const key = urls.join('|');
-  const [state, setState] = useState<ImagesState>({ images: {}, ready: false, version: 0 });
+  const [state, setState] = useState<ImagesState & { key: string }>({
+    images: {},
+    ready: false,
+    version: 0,
+    key: '',
+  });
 
   useEffect(() => {
     let alive = true;
     const list = key ? key.split('|') : [];
     if (list.length === 0) {
-      setState((prev) => ({ ...prev, ready: true }));
+      setState((prev) => ({ images: {}, ready: true, version: prev.version + 1, key }));
       return;
     }
-    setState((prev) => ({ ...prev, ready: false }));
-    Promise.allSettled(list.map((u) => loadImage(u).then((img) => [u, img] as const))).then((results) => {
-      if (!alive) return;
-      const images: Record<string, HTMLImageElement> = {};
-      for (const r of results) {
-        if (r.status === 'fulfilled') images[r.value[0]] = r.value[1];
+    // Reset immediately so bodies never see images from the previous view.
+    setState((prev) => ({ images: {}, ready: false, version: prev.version + 1, key }));
+
+    // Publish each image as soon as it decodes. Waiting for Promise.all made the
+    // whole solar system stay blank until every (possibly slow) texture arrived.
+    const images: Record<string, HTMLImageElement> = {};
+    let remaining = list.length;
+    let dirty = false;
+    let frame: number | ReturnType<typeof setTimeout> | null = null;
+    const flush = () => {
+      frame = null;
+      if (!alive || !dirty) return;
+      dirty = false;
+      setState((prev) =>
+        prev.key === key ? { images: { ...images }, ready: remaining === 0, version: prev.version + 1, key } : prev,
+      );
+    };
+    const scheduleFlush = () => {
+      if (frame !== null) return;
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        frame = window.requestAnimationFrame(flush);
+      } else {
+        frame = setTimeout(flush, 16);
       }
-      setState((prev) => ({ images, ready: true, version: prev.version + 1 }));
-    });
+    };
+    const settle = (url: string, img: HTMLImageElement | null) => {
+      if (!alive) return;
+      if (img) images[url] = img;
+      remaining--;
+      dirty = true;
+      scheduleFlush();
+    };
+    for (const url of list) {
+      loadImage(url).then(
+        (img) => settle(url, img),
+        () => settle(url, null),
+      );
+    }
     return () => {
       alive = false;
+      if (frame !== null) {
+        if (typeof frame === 'number' && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(frame);
+        }
+        clearTimeout(frame as ReturnType<typeof setTimeout>);
+      }
     };
   }, [key]);
 
-  return state;
+  if (state.key !== key) return { images: {}, ready: false, version: state.version };
+  return { images: state.images, ready: state.ready, version: state.version };
 }

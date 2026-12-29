@@ -8,6 +8,8 @@ import {
   earthMoonBodyFraction,
   solarBodyDiscPx,
   solarBodyFraction,
+  solarDisplayDiscPx,
+  solarDisplayFraction,
 } from '../../src/lib/bodyVisuals';
 import { probeGlyphKind } from '../../src/lib/catalogMeta';
 import { SATELLITES } from '../../src/lib/satellites';
@@ -116,6 +118,33 @@ describe('body visual metadata', () => {
       const ratio2d = solarBodyDiscPx('jupiter', mode) / solarBodyDiscPx('sun', mode);
       expect(ratio2d).toBeCloseTo(ratio3d, 10);
     }
+  });
+
+  it('lifts inner planets to a visible minimum at overview scale without breaking ordering', () => {
+    const bySize = ['jupiter', 'saturn', 'uranus', 'neptune', 'earth', 'venus', 'mars', 'mercury', 'pluto'];
+    const sunFraction = solarDisplayFraction('sun', 'visual');
+    const sunPx = solarDisplayDiscPx('sun', 'visual');
+    expect(solarDisplayFraction('earth', 'visual')).toBeGreaterThan(solarBodyFraction('earth', 'visual'));
+    expect(solarDisplayDiscPx('earth', 'visual')).toBeGreaterThan(solarBodyDiscPx('earth', 'visual'));
+    expect(solarDisplayDiscPx('earth', 'visual')).toBeGreaterThanOrEqual(3.2);
+    for (let i = 1; i < bySize.length; i++) {
+      expect(
+        solarDisplayFraction(bySize[i - 1], 'visual'),
+        `visual: ${bySize[i - 1]} should stay larger than ${bySize[i]}`,
+      ).toBeGreaterThan(solarDisplayFraction(bySize[i], 'visual'));
+      expect(
+        solarDisplayDiscPx(bySize[i - 1], 'visual'),
+        `2D visual: ${bySize[i - 1]} should stay larger than ${bySize[i]}`,
+      ).toBeGreaterThan(solarDisplayDiscPx(bySize[i], 'visual'));
+    }
+    for (const id of bySize) {
+      expect(solarDisplayFraction(id, 'visual')).toBeLessThan(sunFraction);
+      expect(solarDisplayDiscPx(id, 'visual')).toBeLessThan(sunPx);
+      // Real-size mode is untouched.
+      expect(solarDisplayFraction(id, 'real')).toBeCloseTo(solarBodyFraction(id, 'real'), 12);
+      expect(solarDisplayDiscPx(id, 'real')).toBeCloseTo(solarBodyDiscPx(id, 'real'), 12);
+    }
+    expect(solarDisplayFraction('sun', 'visual')).toBeCloseTo(solarBodyFraction('sun', 'visual'), 12);
   });
 
   it('keeps the Earth–Moon radius ratio at the real value in 2D and 3D', () => {

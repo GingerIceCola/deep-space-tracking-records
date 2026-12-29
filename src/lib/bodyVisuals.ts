@@ -367,6 +367,29 @@ export function solarBodyDiscPx(id: string, mode: SizeMode): number {
   return SOLAR_SUN_DISC_PX * solarSizeMultiplier(id, mode);
 }
 
+/**
+ * Rendered sizes in visual mode get a soft floor so inner planets stay visible
+ * at overview zoom (Earth was only ~1.6 px radius in 3D, hidden under nearby
+ * probe clusters). `max(base, floor + slope * base)` stays strictly monotonic,
+ * so the real size ordering and the Sun's dominance are preserved; real-size
+ * mode is untouched.
+ */
+export const SOLAR_VISUAL_FLOOR_FRACTION = 0.008;
+export const SOLAR_VISUAL_FLOOR_DISC_PX = 2.4;
+const SOLAR_VISUAL_FLOOR_SLOPE = 0.55;
+
+export function solarDisplayFraction(id: string, mode: SizeMode): number {
+  const base = solarBodyFraction(id, mode);
+  if (mode === 'real' || id === 'sun' || !(base > 0)) return base;
+  return Math.max(base, SOLAR_VISUAL_FLOOR_FRACTION + SOLAR_VISUAL_FLOOR_SLOPE * base);
+}
+
+export function solarDisplayDiscPx(id: string, mode: SizeMode): number {
+  const base = solarBodyDiscPx(id, mode);
+  if (mode === 'real' || id === 'sun' || !(base > 0)) return base;
+  return Math.max(base, SOLAR_VISUAL_FLOOR_DISC_PX + SOLAR_VISUAL_FLOOR_SLOPE * base);
+}
+
 /** Earth–Moon bodies always keep their true radius ratio at a fixed Earth size. */
 export function earthMoonBodyFraction(id: string): number {
   const visual = BODY_VISUALS[id];

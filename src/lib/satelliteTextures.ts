@@ -847,5 +847,71 @@ export function satelliteTextureSet(id: string, quality: MoonTextureQuality = 's
 
 /** Albedo-only canvas kept for the 2D sprite baker and legacy callers. */
 export function satelliteTextureCanvas(id: string): HTMLCanvasElement | null {
-  return satelliteTextureSet(id, 'standard')?.albedo ?? null;
+  return satelliteTextureSet(id, 'low')?.albedo ?? null;
+}
+
+interface DeferredMoonJob {
+  id: string;
+  quality: MoonTextureQuality;
+  cbs: Set<(set: MoonTextureSet | null) => void>;
+}
+
+const deferredJobs = new Map<string, DeferredMoonJob>();
+const deferredQueue: string[] = [];
+let deferredScheduled = false;
+
+function pumpDeferred(): void {
+  deferredScheduled = false;
+  const key = deferredQueue.shift();
+  if (!key) return;
+  const job = deferredJobs.get(key);
+  deferredJobs.delete(key);
+  if (job) {
+    const set = satelliteTextureSet(job.id, job.quality);
+    for (const cb of job.cbs) cb(set);
+  }
+  if (deferredQueue.length) scheduleDeferred();
+}
+
+function scheduleDeferred(): void {
+  if (deferredScheduled) return;
+  deferredScheduled = true;
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    window.requestIdleCallback(pumpDeferred, { timeout: 300 });
+  } else {
+    setTimeout(pumpDeferred, 16);
+  }
+}
+
+/**
+ * Queues procedural moon generation on an idle slice. Callers paint a fallback
+ * colour first, so a view with several procedural moons never blocks the frame
+ * while dozens of noise fields and craters are generated.
+ */
+export function satelliteTextureSetAsync(
+  id: string,
+  quality: MoonTextureQuality,
+  cb: (set: MoonTextureSet | null) => void,
+): () => void {
+  if (!SATELLITE_BY_ID[id]) {
+    cb(null);
+    return () => {};
+  }
+  const key = `${id}:${quality}`;
+  const ready = setCache.get(key);
+  if (ready) {
+    cb(ready);
+    return () => {};
+  }
+  let job = deferredJobs.get(key);
+  if (!job) {
+    job = { id, quality, cbs: new Set() };
+    deferredJobs.set(key, job);
+    deferredQueue.push(key);
+    scheduleDeferred();
+  }
+  job.cbs.add(cb);
+  return () => {
+    job?.cbs.delete(cb);
+  };
 }

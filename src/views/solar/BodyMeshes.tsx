@@ -1,10 +1,10 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   BODY_VISUALS,
   earthMoonBodyFraction,
-  solarBodyFraction,
+  solarDisplayFraction,
   type AtmosphereVisual,
   type BodyVisual,
   type RingVisual,
@@ -18,7 +18,7 @@ import {
 } from '../../lib/planetMaps';
 import type { FrameKind, PresetKind, SizeMode } from '../../lib/scene';
 import { SATELLITE_BY_ID, satelliteAngleRad } from '../../lib/satellites';
-import { satelliteTextureSet } from '../../lib/satelliteTextures';
+import { satelliteTextureSetAsync } from '../../lib/satelliteTextures';
 import { textureVariant, useCompactTextures, useImages } from '../../lib/textures';
 
 const INNER_IDS = ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars'];
@@ -140,9 +140,28 @@ function deriveCloudMap(img: HTMLImageElement, compact: boolean, anisotropy: num
   }
 }
 
+function scheduleIdle(fn: () => void): () => void {
+  const w =
+    typeof window !== 'undefined'
+      ? (window as unknown as {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+          cancelIdleCallback?: (id: number) => void;
+        })
+      : null;
+  if (w?.requestIdleCallback) {
+    const id = w.requestIdleCallback(fn, { timeout: 400 });
+    return () => w.cancelIdleCallback?.(id);
+  }
+  const id = setTimeout(fn, 16);
+  return () => clearTimeout(id);
+}
+
 /**
  * Builds Three.js textures from the shared, locally bundled images, plus
  * lightweight normal/roughness detail maps derived from the same pixels.
+ *
+ * Textures appear one by one as they decode, and expensive derived maps are
+ * computed one body per idle slice after the scene is already on screen.
  */
 export function useSolarTextures(ids: string[], detailed = true, detailWidth = 512): {
   textures: Record<string, THREE.Texture>;
@@ -156,27 +175,66 @@ export function useSolarTextures(ids: string[], detailed = true, detailWidth = 5
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const entries = useMemo(() => solarTextureEntries(ids, compact), [idsKey, compact]);
   const { images, version, ready } = useImages(entries.map((e) => e.url));
+
+  const textureCache = useRef(new Map<string, THREE.Texture>());
   const textures = useMemo(() => {
+    const wanted = new Set(entries.map((e) => e.url));
+    for (const [url, texture] of textureCache.current) {
+      if (!wanted.has(url)) {
+        texture.dispose();
+        textureCache.current.delete(url);
+      }
+    }
     const map: Record<string, THREE.Texture> = {};
     for (const e of entries) {
       const img = images[e.url];
       if (!img) continue;
-      const t = new THREE.Texture(img);
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.wrapS = THREE.RepeatWrapping;
-      t.anisotropy = maxAnisotropy;
-      t.needsUpdate = true;
+      let t = textureCache.current.get(e.url);
+      if (!t) {
+        t = new THREE.Texture(img);
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.wrapS = THREE.RepeatWrapping;
+        t.anisotropy = maxAnisotropy;
+        t.needsUpdate = true;
+        textureCache.current.set(e.url, t);
+      }
       map[e.key] = t;
     }
     return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, entries, maxAnisotropy]);
+  }, [version, entries, images, maxAnisotropy]);
 
-  const details = useMemo(() => {
-    const map: Record<string, PlanetDetailMaps> = {};
-    for (const id of idsKey ? idsKey.split('|') : []) {
+  useEffect(
+    () => () => {
+      for (const t of textureCache.current.values()) t.dispose();
+      textureCache.current.clear();
+    },
+    [],
+  );
+
+  const detailCache = useRef(new Map<string, PlanetDetailMaps>());
+  const [details, setDetails] = useState<Record<string, PlanetDetailMaps>>({});
+  useEffect(
+    () => () => {
+      for (const d of detailCache.current.values()) {
+        d.normalMap?.dispose();
+        d.roughnessMap?.dispose();
+        d.cloudMap?.dispose();
+      }
+      detailCache.current.clear();
+    },
+    [],
+  );
+
+  const width = Math.min(detailWidth, compact ? 512 : 1024);
+  useEffect(() => {
+    if (!ready) return;
+    let alive = true;
+    let cancel = () => {};
+    const list = idsKey ? idsKey.split('|') : [];
+    const cacheKey = (id: string) => `${id}|${compact ? '1k' : '2k'}|${width}|${detailed ? 'full' : 'lite'}`;
+    const build = (id: string): PlanetDetailMaps | null => {
       const v = BODY_VISUALS[id];
-      if (!v) continue;
+      if (!v) return null;
       const detail: PlanetDetailMaps = {};
       if (v.clouds) {
         const cloudImg = images[textureVariant(v.clouds, compact)];
@@ -185,34 +243,60 @@ export function useSolarTextures(ids: string[], detailed = true, detailWidth = 5
           if (cloudMap) detail.cloudMap = cloudMap;
         }
       }
-      // Software WebGL (headless CI, GPU-less machines) skips costly derived maps.
+      // Software WebGL and the distant solar overview skip costly normals.
       if (detailed && ((v.relief && v.relief > 0) || id === 'earth') && v.texture) {
         const img = images[textureVariant(v.texture, compact)];
-        if (img) Object.assign(detail, deriveDetails(id, img, compact, maxAnisotropy, detailWidth));
+        if (img) Object.assign(detail, deriveDetails(id, img, compact, maxAnisotropy, width));
       }
-      if (detail.cloudMap || detail.normalMap || detail.roughnessMap) map[id] = detail;
-    }
-    return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, idsKey, compact, maxAnisotropy, detailed, detailWidth]);
+      return detail.cloudMap || detail.normalMap || detail.roughnessMap ? detail : null;
+    };
 
-  useEffect(
-    () => () => {
-      Object.values(textures).forEach((t) => t.dispose());
-    },
-    [textures],
-  );
-  useEffect(
-    () => () => {
-      Object.values(details).forEach((d) => {
-        d.normalMap?.dispose();
-        d.roughnessMap?.dispose();
-        d.cloudMap?.dispose();
-      });
-    },
-    [details],
-  );
-  return { textures, details, ready };
+    const initial: Record<string, PlanetDetailMaps> = {};
+    const pending: string[] = [];
+    for (const id of list) {
+      if (!BODY_VISUALS[id]) continue;
+      const hit = detailCache.current.get(cacheKey(id));
+      if (hit) initial[id] = hit;
+      else pending.push(id);
+    }
+    setDetails(initial);
+    let cursor = 0;
+    const run = () => {
+      if (!alive) return;
+      while (cursor < pending.length) {
+        const id = pending[cursor++];
+        const key = cacheKey(id);
+        if (!detailCache.current.has(key)) {
+          const built = build(id);
+          if (built) {
+            detailCache.current.set(key, built);
+            if (alive) setDetails((prev) => ({ ...prev, [id]: built }));
+          }
+        }
+        if (cursor < pending.length) {
+          cancel = scheduleIdle(run);
+          return;
+        }
+      }
+    };
+    if (pending.length) cancel = scheduleIdle(run);
+    return () => {
+      alive = false;
+      cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey, ready, version, compact, detailed, width, maxAnisotropy]);
+
+  const activeDetails = useMemo(() => {
+    const wanted = new Set(idsKey ? idsKey.split('|') : []);
+    const out: Record<string, PlanetDetailMaps> = {};
+    for (const [id, detail] of Object.entries(details)) {
+      if (wanted.has(id)) out[id] = detail;
+    }
+    return out;
+  }, [details, idsKey]);
+
+  return { textures, details: activeDetails, ready };
 }
 
 let glowTexture: THREE.CanvasTexture | null = null;
@@ -469,6 +553,9 @@ export function PlanetBody({
   const hasRoughnessMap = !!detail?.roughnessMap;
   const sphereW = lite ? 32 : 96;
   const sphereH = lite ? 24 : 64;
+  // Textures and derived maps stream in after first paint; remount the material
+  // whenever its map set changes so Three.js recompiles with the right defines.
+  const materialKey = `${map ? 'map' : 'flat'}-${detail?.normalMap ? 'n' : ''}-${hasRoughnessMap ? 'r' : ''}-${lite ? 'lite' : 'std'}`;
 
   return (
     <>
@@ -476,9 +563,10 @@ export function PlanetBody({
         <sphereGeometry args={[radius, sphereW, sphereH]} />
         {map ? (
           lite ? (
-            <meshLambertMaterial map={map} />
+            <meshLambertMaterial key={`${materialKey}-lam`} map={map} />
           ) : (
             <meshStandardMaterial
+              key={materialKey}
               map={map}
               normalMap={detail?.normalMap}
               roughnessMap={hasRoughnessMap ? detail?.roughnessMap : undefined}
@@ -487,9 +575,9 @@ export function PlanetBody({
             />
           )
         ) : lite ? (
-          <meshLambertMaterial color={visual.fallback} />
+          <meshLambertMaterial key="fallback-lite" color={visual.fallback} />
         ) : (
-          <meshStandardMaterial color={visual.fallback} roughness={visual.roughness ?? 0.92} metalness={0} />
+          <meshStandardMaterial key="fallback" color={visual.fallback} roughness={visual.roughness ?? 0.92} metalness={0} />
         )}
       </mesh>
 
@@ -628,9 +716,10 @@ function SunMesh({
         <sphereGeometry args={[radius, lite ? 32 : 96, lite ? 24 : 64]} />
         {map ? (
           lite ? (
-            <meshBasicMaterial map={map} toneMapped={false} />
+            <meshBasicMaterial key="sun-map-lite" map={map} toneMapped={false} />
           ) : (
             <shaderMaterial
+              key="sun-shader"
               vertexShader={SUN_VERT}
               fragmentShader={SUN_FRAG}
               uniforms={uniforms}
@@ -638,7 +727,7 @@ function SunMesh({
             />
           )
         ) : (
-          <meshBasicMaterial color="#f0d7a8" toneMapped={false} />
+          <meshBasicMaterial key="sun-fallback" color="#f0d7a8" toneMapped={false} />
         )}
       </mesh>
       <sprite scale={[radius * 7.2, radius * 7.2, 1]} renderOrder={3}>
@@ -695,17 +784,9 @@ const overviewTextureCache = new Map<string, THREE.Texture>();
  * loaded) for satellites in the solar-system overview. Keeps first-load bytes
  * small while removing the flat-colour dots of the old overview.
  */
-function satelliteOverviewTexture(
-  id: string,
-  textures: Record<string, THREE.Texture>,
-): THREE.Texture | null {
-  const visual = BODY_VISUALS[id];
-  if (!visual) return null;
-  if (visual.texture && textures[visual.texture]) return textures[visual.texture];
+function overviewTextureFromSet(id: string, set: { albedo: HTMLCanvasElement }): THREE.Texture {
   const cached = overviewTextureCache.get(id);
   if (cached) return cached;
-  const set = satelliteTextureSet(id, 'low');
-  if (!set) return null;
   const tex = new THREE.CanvasTexture(set.albedo);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
@@ -731,10 +812,32 @@ function SatelliteMesh({
   textures: Record<string, THREE.Texture>;
   lite?: boolean;
 }) {
-  if (!(radius > 0)) return null;
   const visual = BODY_VISUALS[id];
   const def = SATELLITE_BY_ID[id];
-  const map = satelliteOverviewTexture(id, textures);
+  const realMap = visual?.texture ? textures[visual.texture] : undefined;
+  const [proceduralMap, setProceduralMap] = useState<THREE.Texture | null>(
+    () => overviewTextureCache.get(id) ?? null,
+  );
+  useEffect(() => {
+    if (!visual || !def || realMap || !(radius > 0)) return;
+    if (overviewTextureCache.has(id)) {
+      setProceduralMap(overviewTextureCache.get(id)!);
+      return;
+    }
+    let alive = true;
+    // Generate procedural albedo in an idle slice; the moon first paints in its
+    // flat fallback colour so the overview never stalls on eleven noise fields.
+    const cancel = satelliteTextureSetAsync(id, 'low', (set) => {
+      if (!alive || !set) return;
+      setProceduralMap(overviewTextureFromSet(id, set));
+    });
+    return () => {
+      alive = false;
+      cancel();
+    };
+  }, [id, visual, def, realMap, radius]);
+  if (!(radius > 0)) return null;
+  const map = realMap ?? proceduralMap;
   const spin = def
     ? satelliteAngleRad(def, timeMs) + ((visual?.lonOffsetDeg ?? 0) * Math.PI) / 180
     : 0;
@@ -745,14 +848,15 @@ function SatelliteMesh({
         <sphereGeometry args={[radius, lite ? 10 : 20, lite ? 8 : 14]} />
         {map ? (
           lite ? (
-            <meshLambertMaterial map={map} />
+            <meshLambertMaterial key="sat-map-lite" map={map} />
           ) : (
-            <meshStandardMaterial map={map} roughness={visual?.roughness ?? 0.94} metalness={0} />
+            <meshStandardMaterial key="sat-map" map={map} roughness={visual?.roughness ?? 0.94} metalness={0} />
           )
         ) : lite ? (
-          <meshLambertMaterial color={visual?.fallback ?? '#a8a8a2'} />
+          <meshLambertMaterial key="sat-fallback-lite" color={visual?.fallback ?? '#a8a8a2'} />
         ) : (
           <meshStandardMaterial
+            key="sat-fallback"
             color={visual?.fallback ?? '#a8a8a2'}
             roughness={visual?.roughness ?? 0.94}
             metalness={0}
@@ -789,7 +893,7 @@ export function SolarBodies({
       {bodies.map((b) => {
         const visual = BODY_VISUALS[b.id];
         if (!visual) return null;
-        const radius = fitRadius * solarBodyFraction(b.id, sizeMode) * sizeFactor;
+        const radius = fitRadius * solarDisplayFraction(b.id, sizeMode) * sizeFactor;
         if (b.id === 'sun') {
           return (
             <SunMesh

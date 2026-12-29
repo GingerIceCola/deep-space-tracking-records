@@ -23,6 +23,7 @@ import {
   surfaceAssetForMission,
 } from '../../src/lib/surfaceSites';
 import {
+  MIN_VISUAL_ORBIT_RADII,
   SYSTEM_CAPTURE_RADIUS_KM,
   buildPlanetSystemProbes,
   inPlanetSystem,
@@ -187,20 +188,26 @@ describe('planet-centric probe layout', () => {
     expect(a.fitRadius).toBeCloseTo(b.fitRadius, 6);
     const mroA = a.probes.find((p) => p.id === 'mro')!;
     const mroB = b.probes.find((p) => p.id === 'mro')!;
-    expect(mroA.past2.length + mroA.future2.length).toBe(mroB.past2.length + mroB.future2.length);
-    expect(mroB.past2.length).toBeGreaterThanOrEqual(mroA.past2.length);
+    expect(mroA.past2.length + mroA.future2.length).toBeGreaterThan(10);
+    expect(
+      Math.abs(mroA.past2.length + mroA.future2.length - (mroB.past2.length + mroB.future2.length)),
+    ).toBeLessThanOrEqual(2);
   });
 });
 
 describe('fine planet-centred local tracks', () => {
-  it('ships local tracks for the short-period Mars and Mercury orbiters', () => {
+  it('ships local tracks for the short-period Mars, Mercury and Jupiter orbiters', () => {
     expect(localIndex.tracks.map((t) => t.id).sort()).toEqual(
-      ['bepicolombo', 'emm', 'mars-express', 'mro', 'tgo', 'tianwen-1'].sort(),
+      ['bepicolombo', 'emm', 'juno', 'mars-express', 'mro', 'tgo', 'tianwen-1'].sort(),
     );
     for (const entry of localIndex.tracks) {
       expect(entry.start).toBe(manifest.window.start);
       expect(entry.end).toBe(manifest.window.end);
-      expect(entry.center).toBe(entry.id === 'bepicolombo' ? 'mercury' : 'mars');
+      expect(entry.center).toBe(
+        entry.id === 'bepicolombo' ? 'mercury' : entry.id === 'juno' ? 'jupiter' : 'mars',
+      );
+      expect(entry.periodSec, `${entry.id} periodSec`).toBeGreaterThan(0);
+      expect(localTracks[entry.id]!.periodSec).toBe(entry.periodSec);
       if (entry.id === 'tianwen-1') expect(entry.approx).toBe(true);
       else expect(entry.approx).toBeUndefined();
     }
@@ -234,17 +241,23 @@ describe('fine planet-centred local tracks', () => {
     const mro = layout.probes.find((p) => p.id === 'mro')!;
     const mroTrack = localTracks.mro!;
     const mroCur = localTrackPositionKm(mroTrack, midWindow);
-    // Local short-period orbit keeps its true radius ratio and the full snapshot window.
-    expect(Math.hypot(...mro.pos3)).toBeCloseTo(Math.hypot(...mroCur) / radiusKm, 5);
-    expect(mro.past3.length + mro.future3.length).toBe(mroTrack.points.length + 2);
-    expect(mro.past3.length + mro.future3.length).toBeGreaterThan(12_000);
+    // Local short-period orbit keeps its ellipse but is lifted to a readable radius.
+    const mroRatio = Math.hypot(...mroCur) / radiusKm;
+    expect(Math.hypot(...mro.pos3)).toBeCloseTo(Math.max(MIN_VISUAL_ORBIT_RADII, mroRatio), 5);
+    // Only one clean orbit is drawn instead of all ~540 laps of the 43-day track.
+    const mroPoints = mro.past3.length + mro.future3.length;
+    expect(mroPoints).toBeGreaterThan(10);
+    expect(mroPoints).toBeLessThan(200);
+    expect(mroPoints).toBeLessThan(mroTrack.points.length / 10);
     // Every arc vertex is outside the planet (the old 6h chords cut through it).
     for (const p of [...mro.past3, ...mro.future3]) {
       expect(Math.hypot(p[0], p[1], p[2])).toBeGreaterThan(1);
     }
 
     const mex = layout.probes.find((p) => p.id === 'mars-express')!;
-    expect(mex.past3.length + mex.future3.length).toBe(localTracks['mars-express']!.points.length + 2);
+    const mexPoints = mex.past3.length + mex.future3.length;
+    expect(mexPoints).toBeGreaterThan(10);
+    expect(mexPoints).toBeLessThan(500);
     for (const p of [...mex.past3, ...mex.future3]) {
       expect(Math.hypot(p[0], p[1], p[2])).toBeGreaterThan(1);
     }
@@ -261,13 +274,76 @@ describe('fine planet-centred local tracks', () => {
     const layout = buildPlanetSystemProbes('mercury', state, snapshot, midWindow, 'visual', localTracks);
     const bepi = layout.probes.find((p) => p.id === 'bepicolombo')!;
     const track = localTracks.bepicolombo!;
-    expect(bepi.past3.length + bepi.future3.length).toBe(track.points.length + 2);
+    const bepiPoints = bepi.past3.length + bepi.future3.length;
+    expect(bepiPoints).toBeGreaterThan(10);
+    expect(bepiPoints).toBeLessThan(track.points.length / 10);
     for (const p of [...bepi.past3, ...bepi.future3]) {
       expect(Math.hypot(p[0], p[1], p[2])).toBeGreaterThan(1);
     }
     // The marker follows the local track, not the 6h Hermite interpolation.
     const cur = localTrackPositionKm(track, midWindow);
-    expect(Math.hypot(...bepi.pos3)).toBeCloseTo(Math.hypot(...cur) / BODY_VISUALS.mercury.radiusKm, 5);
+    const bepiRatio = Math.hypot(...cur) / BODY_VISUALS.mercury.radiusKm;
+    expect(Math.hypot(...bepi.pos3)).toBeCloseTo(Math.max(MIN_VISUAL_ORBIT_RADII, bepiRatio), 5);
+  });
+
+  it('samples Juno densely through perijove and keeps its 2D polar orbit in-plane', () => {
+    const jupiter = BODY_VISUALS.jupiter;
+    const track = localTracks.juno!;
+    expect(track.center).toBe('jupiter');
+    // stepMs records the largest gap (far from Jupiter); near perijove it refines to 1 minute.
+    expect(track.stepMs).toBeLessThanOrEqual(30 * 60_000);
+    let minGap = Infinity;
+    for (let i = 1; i < track.points.length; i++) {
+      minGap = Math.min(minGap, track.points[i][0] - track.points[i - 1][0]);
+    }
+    expect(minGap).toBeLessThanOrEqual(60_001);
+    expect(track.periodSec!).toBeGreaterThan(24 * 3600 * 20);
+    expect(track.periodSec!).toBeLessThan(24 * 3600 * 60);
+
+    // 6h snapshot nodes stay exact under the two-body subdivision.
+    const probe = snapshot.probes.juno;
+    const body = snapshot.bodies.jupiter;
+    for (const gi of [0, 30, 90, 177]) {
+      const pos = localTrackPositionKm(track, snapshot.times[gi]);
+      const po = (gi - probe.startIndex) * 6;
+      const bo = (gi - body.startIndex) * 6;
+      const rel = [0, 1, 2].map((k) => (probe.states[po + k] - body.states[bo + k]) * AU_KM);
+      expect(Math.hypot(pos[0] - rel[0], pos[1] - rel[1], pos[2] - rel[2])).toBeLessThan(1);
+    }
+
+    // Perijove stays outside Jupiter and dense sampling keeps the turn smooth.
+    const rs = track.points.map((p) => Math.hypot(p[1], p[2], p[3]));
+    expect(Math.min(...rs) / jupiter.radiusKm).toBeGreaterThan(1.02);
+    expect(Math.min(...rs) / jupiter.radiusKm).toBeLessThan(1.25);
+    let maxNearPeriapsisAngle = 0;
+    for (let i = 1; i < track.points.length; i++) {
+      const a = track.points[i - 1];
+      const b = track.points[i];
+      const ra = Math.hypot(a[1], a[2], a[3]);
+      const rb = Math.hypot(b[1], b[2], b[3]);
+      if (Math.max(ra, rb) > jupiter.radiusKm * 8) continue;
+      const cos = (a[1] * b[1] + a[2] * b[2] + a[3] * b[3]) / (ra * rb);
+      const ang = (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+      if (ang > maxNearPeriapsisAngle) maxNearPeriapsisAngle = ang;
+    }
+    expect(maxNearPeriapsisAngle).toBeLessThan(20);
+
+    const layout = buildPlanetSystemProbes('jupiter', state, snapshot, midWindow, 'visual', localTracks);
+    const juno = layout.probes.find((p) => p.id === 'juno')!;
+    const cur = localTrackPositionKm(track, midWindow);
+    const curRatio = Math.hypot(...cur) / jupiter.radiusKm;
+    expect(Math.hypot(...juno.pos3)).toBeCloseTo(Math.max(MIN_VISUAL_ORBIT_RADII, Math.sqrt(curRatio)), 5);
+    const arcPoints = juno.past3.length + juno.future3.length;
+    expect(arcPoints).toBeGreaterThan(100);
+    expect(arcPoints).toBeLessThan(track.points.length);
+    expect(layout.fitRadius).toBeGreaterThan(8);
+
+    // 2D follows the orbit plane phase; consecutive samples never flip across Jupiter.
+    for (const arc of [juno.past2, juno.future2]) {
+      for (let i = 1; i < arc.length; i++) {
+        expect(Math.hypot(arc[i][0] - arc[i - 1][0], arc[i][1] - arc[i - 1][1])).toBeLessThan(1.2);
+      }
+    }
   });
 });
 

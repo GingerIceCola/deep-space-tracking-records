@@ -22,7 +22,8 @@ import {
   earthMoonBodyDiscPx,
   earthMoonBodyFraction,
   solarBodyDiscPx,
-  solarBodyFraction,
+  solarDisplayDiscPx,
+  solarDisplayFraction,
   type BodyVisual,
 } from '../lib/bodyVisuals';
 import { clusterScreenPoints, placeClusterBadges } from '../lib/cluster';
@@ -534,41 +535,73 @@ export default function Solar2D(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [safeShift.x, safeShift.y]);
 
-  // Bake textured sphere sprites once per frame; redraw when they are ready.
+  // Bake textured sphere sprites once per frame; redraw as each one becomes ready.
   useEffect(() => {
     let alive = true;
-    const tasks: Array<Promise<unknown>> = [];
+    const tasks: Array<() => Promise<unknown>> = [];
     if (moonId) {
-      tasks.push(ensureBodySprite(moonId, compact));
+      tasks.push(() => ensureBodySprite(moonId, compact));
     } else if (systemId) {
-      tasks.push(ensureBodySprite(systemId, compact));
+      tasks.push(() => ensureBodySprite(systemId, compact));
       for (const sat of SATELLITES_BY_PARENT[systemId] ?? []) {
-        tasks.push(ensureBodySprite(sat.id, compact));
+        tasks.push(() => ensureBodySprite(sat.id, compact));
       }
     } else if (atEarthMoon) {
-      tasks.push(ensureBodySprite('earth', compact), ensureBodySprite('moon', compact));
+      tasks.push(() => ensureBodySprite('earth', compact), () => ensureBodySprite('moon', compact));
     } else {
       const bodyIds = preset === 'inner' ? ['sun', 'mercury', 'venus', 'earth', 'mars'] : SOLAR_BODY_IDS;
-      for (const id of bodyIds) tasks.push(ensureBodySprite(id, compact));
+      for (const id of bodyIds) tasks.push(() => ensureBodySprite(id, compact));
       // Earth's Moon uses its bundled map; other moons bake cheap procedural
       // sprites in the overview so they never trigger large texture downloads.
-      tasks.push(ensureBodySprite('moon', compact));
+      tasks.push(() => ensureBodySprite('moon', compact));
       const seen = new Set<string>();
       for (const id of bodyIds) {
         for (const sat of SATELLITES_BY_PARENT[id] ?? []) {
           if (sat.id === 'moon' || seen.has(sat.id)) continue;
           seen.add(sat.id);
-          tasks.push(ensureBodySprite(sat.id, compact, true));
+          tasks.push(() => ensureBodySprite(sat.id, compact, true));
         }
       }
     }
     const needsRing = systemId === 'saturn' || (!systemId && !moonId && !atEarthMoon && preset === 'full');
-    if (needsRing) tasks.push(ensureRingSprites(compact));
-    Promise.allSettled(tasks).then(() => {
-      if (alive) setSpriteVersion((v) => v + 1);
-    });
+    if (needsRing) tasks.push(() => ensureRingSprites(compact));
+
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const schedule = (fn: () => void): (() => void) => {
+      if (w.requestIdleCallback) {
+        const id = w.requestIdleCallback(fn, { timeout: 250 });
+        return () => w.cancelIdleCallback?.(id);
+      }
+      const id = window.setTimeout(fn, 16);
+      return () => window.clearTimeout(id);
+    };
+
+    // Procedural moons each cost several milliseconds of noise + baking. Running
+    // all of them in one synchronous burst froze the first 2D frame, so bake one
+    // per idle slice and let the map paint its fallback discs immediately.
+    let cancel = () => {};
+    let index = 0;
+    const runNext = () => {
+      if (!alive || index >= tasks.length) return;
+      cancel = schedule(() => {
+        if (!alive) return;
+        const task = tasks[index++];
+        task()
+          .catch(() => undefined)
+          .then(() => {
+            if (!alive) return;
+            setSpriteVersion((v) => v + 1);
+            runNext();
+          });
+      });
+    };
+    runNext();
     return () => {
       alive = false;
+      cancel();
     };
   }, [atEarthMoon, preset, compact, systemId, moonId]);
 
@@ -1333,7 +1366,7 @@ export default function Solar2D(props: Props) {
       const visual = BODY_VISUALS[b.def.id];
       if (!visual) continue;
       const rad =
-        (atEarthMoon ? earthMoonBodyDiscPx(b.def.id) : solarBodyDiscPx(b.def.id, sizeMode)) *
+        (atEarthMoon ? earthMoonBodyDiscPx(b.def.id) : solarDisplayDiscPx(b.def.id, sizeMode)) *
         (atEarthMoon ? emZoom : solarZoom);
       if (!onCanvas(sx, sy, -rad * 4 - 30)) continue;
       const sunAngle = atEarthMoon ? emSunAngle : Math.atan2(b.display[1], -b.display[0]);
@@ -1465,7 +1498,7 @@ export default function Solar2D(props: Props) {
               100 +
               (atEarthMoon
                 ? earthMoonBodyFraction(b.def.id)
-                : solarBodyFraction(b.def.id, sizeMode)) *
+                : solarDisplayFraction(b.def.id, sizeMode)) *
                 1000,
           });
         }

@@ -1,13 +1,23 @@
 {
-  "updatedAt": "2026-12-29T04:39:23.053Z",
+  "updatedAt": "2026-12-29T14:33:55.470Z",
   "tracks": [
+    {
+      "id": "juno",
+      "center": "jupiter",
+      "points": 6529,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "stepMs": 1800000,
+      "periodSec": 2823722
+    },
     {
       "id": "mro",
       "center": "mars",
       "points": 12745,
       "start": 1796925600000,
       "end": 1800748800000,
-      "stepMs": 300000
+      "stepMs": 300000,
+      "periodSec": 6716
     },
     {
       "id": "mars-express",
@@ -15,7 +25,8 @@
       "points": 12745,
       "start": 1796925600000,
       "end": 1800748800000,
-      "stepMs": 300000
+      "stepMs": 300000,
+      "periodSec": 25142
     },
     {
       "id": "tgo",
@@ -23,7 +34,8 @@
       "points": 12745,
       "start": 1796925600000,
       "end": 1800748800000,
-      "stepMs": 300000
+      "stepMs": 300000,
+      "periodSec": 7062
     },
     {
       "id": "emm",
@@ -31,7 +43,8 @@
       "points": 3187,
       "start": 1796925600000,
       "end": 1800748800000,
-      "stepMs": 1200000
+      "stepMs": 1200000,
+      "periodSec": 199957
     },
     {
       "id": "bepicolombo",
@@ -39,7 +52,8 @@
       "points": 12745,
       "start": 1796925600000,
       "end": 1800748800000,
-      "stepMs": 300000
+      "stepMs": 300000,
+      "periodSec": 29939
     },
     {
       "id": "tianwen-1",
@@ -48,6 +62,7 @@
       "start": 1796925600000,
       "end": 1800748800000,
       "stepMs": 2325603,
+      "periodSec": 176245,
       "approx": true
     }
   ]

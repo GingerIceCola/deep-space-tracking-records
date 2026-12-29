@@ -36,10 +36,15 @@ import {
 import { loadMissionCatalog, type CatalogMission } from './lib/catalog';
 import { parseCli, resolveNow } from './lib/cli';
 
-/** Only local orbits shorter than this benefit from finer-than-6h sampling. */
-const LOCAL_MAX_PERIOD_H = 96;
+/**
+ * Fine local tracks are mainly for short-period orbiters, but long-period
+ * captured probes (Juno, ~53 days at Jupiter) also need dense sampling around
+ * their fast periapsis passage so the orbit does not collapse into a 6h kite.
+ */
+const LOCAL_MAX_PERIOD_H = 24 * 75;
 const STEP_5M = 5 * 60_000;
 const STEP_12M = 12 * 60_000;
+const STEP_15M = 15 * 60_000;
 const STEP_20M = 20 * 60_000;
 
 /** Bodies whose system views render local probe arcs (Earth's Moon uses 地月系). */
@@ -51,7 +56,8 @@ function localStepFor(periodSec: number): number {
   const hours = periodSec / 3600;
   if (hours < 12) return STEP_5M;
   if (hours < 48) return STEP_12M;
-  return STEP_20M;
+  if (hours <= 96) return STEP_20M;
+  return STEP_15M;
 }
 
 function round1(x: number): number {
@@ -224,6 +230,7 @@ function buildApproxTrack(snapshot: Snapshot, plan: LocalPlan): BuiltLocalTrack 
     start: t0,
     end: t1,
     stepMs,
+    periodSec: Math.round(plan.periodSec),
     approx: true,
     note: '由公开轨道根数按开普勒模型在显示窗口内展开（按偏近点角等距采样，近拱点更密）；仅用于行星系视图中的局部轨道显示。',
     points,
@@ -238,9 +245,36 @@ function buildApproxTrack(snapshot: Snapshot, plan: LocalPlan): BuiltLocalTrack 
       start: t0,
       end: t1,
       stepMs,
+      periodSec: Math.round(plan.periodSec),
       approx: true,
     },
   };
+}
+
+/**
+ * Long-period, high-eccentricity probes (Juno) spend most of their orbit far
+ * from the planet and whip through periapsis in a few hours. Choose a step per
+ * 6h snapshot interval from the sampled closest approach so the sharp turn is
+ * resolved without ballooning the file (all choices divide 6h evenly).
+ */
+function adaptiveStepMs(
+  r0: Vec3,
+  v0: Vec3,
+  mu: number,
+  dtFrameMs: number,
+  planetRadiusKm: number,
+): number {
+  let rMin = Math.hypot(r0[0], r0[1], r0[2]);
+  for (const frac of [0.25, 0.5, 0.75]) {
+    const p = propagateTwoBodyKm(r0, v0, mu, (dtFrameMs / 1000) * frac);
+    if (p) rMin = Math.min(rMin, Math.hypot(p[0], p[1], p[2]));
+  }
+  const ratio = rMin / planetRadiusKm;
+  if (ratio < 4) return 60_000;
+  if (ratio < 10) return 120_000;
+  if (ratio < 25) return STEP_5M;
+  if (ratio < 60) return 600_000;
+  return 1_800_000;
 }
 
 function buildHorizonsTrack(snapshot: Snapshot, plan: LocalPlan): BuiltLocalTrack | null {
@@ -251,7 +285,10 @@ function buildHorizonsTrack(snapshot: Snapshot, plan: LocalPlan): BuiltLocalTrac
   const probe = snapshot.probes[plan.mission.id];
   const body = snapshot.bodies[bodyId];
   if (!mu || !probe || !body) return null;
-  const stepMs = localStepFor(plan.periodSec);
+  const baseStepMs = localStepFor(plan.periodSec);
+  const adaptive = plan.periodSec / 3600 > 96;
+  const planetRadiusKm = BODY_VISUALS[bodyId]?.radiusKm ?? 0;
+  let maxStepMs = 0;
   const points: Array<[number, number, number, number]> = [];
 
   for (let i = 0; i < frameCount - 1; i++) {
@@ -259,14 +296,18 @@ function buildHorizonsTrack(snapshot: Snapshot, plan: LocalPlan): BuiltLocalTrac
     const s1 = relativeStateFromSeries(probe, body, i + 1);
     if (!s0 || !s1) return null;
     const dtFrame = times[i + 1] - times[i];
+    const stepMs =
+      adaptive && planetRadiusKm > 0 ? adaptiveStepMs(s0.r, s0.v, mu, dtFrame, planetRadiusKm) : baseStepMs;
     const substeps = Math.round(dtFrame / stepMs);
     if (substeps < 1 || Math.abs(substeps * stepMs - dtFrame) > 1) return null;
+    maxStepMs = Math.max(maxStepMs, dtFrame / substeps);
+    const subDt = dtFrame / substeps;
     // Blend the forward propagation from node i with the backward propagation
     // from node i+1 using a smoothstep weight. Both approximations share the
     // same true state in the middle, so the blend cancels their first-order
     // error and keeps the curve C1-continuous at every ephemeris node.
     for (let k = 0; k < substeps; k++) {
-      const t = times[i] + k * stepMs;
+      const t = times[i] + k * subDt;
       const frac = k / substeps;
       const w = frac * frac * (3 - 2 * frac);
       const forward = k === 0 ? s0.r : propagateTwoBodyKm(s0.r, s0.v, mu, (t - times[i]) / 1000);
@@ -284,6 +325,8 @@ function buildHorizonsTrack(snapshot: Snapshot, plan: LocalPlan): BuiltLocalTrac
   if (!last) return null;
   points.push([times[frameCount - 1], round1(last.r[0]), round1(last.r[1]), round1(last.r[2])]);
 
+  // stepMs is the largest gap; adaptive tracks also contain finer intervals near periapsis.
+  const stepMs = maxStepMs || baseStepMs;
   const track: LocalTrack = {
     id: plan.mission.id,
     center: bodyId,
@@ -291,7 +334,10 @@ function buildHorizonsTrack(snapshot: Snapshot, plan: LocalPlan): BuiltLocalTrac
     start: times[0],
     end: times[frameCount - 1],
     stepMs,
-    note: '由 6h 快照节点的位置/速度做双向二体传播细分（相邻节点平滑混合），节点与 Horizons 星历一致；仅用于行星系视图中的局部轨道显示。',
+    periodSec: Math.round(plan.periodSec),
+    note: adaptive
+      ? '由 6h 快照节点的位置/速度做双向二体传播细分（相邻节点平滑混合），长周期轨道按近拱点距离自适应加密；节点与 Horizons 星历一致；仅用于行星系视图中的局部轨道显示。'
+      : '由 6h 快照节点的位置/速度做双向二体传播细分（相邻节点平滑混合），节点与 Horizons 星历一致；仅用于行星系视图中的局部轨道显示。',
     points,
   };
   localTrackSchema.parse(track);
@@ -304,6 +350,7 @@ function buildHorizonsTrack(snapshot: Snapshot, plan: LocalPlan): BuiltLocalTrac
       start: times[0],
       end: times[frameCount - 1],
       stepMs,
+      periodSec: Math.round(plan.periodSec),
     },
   };
 }

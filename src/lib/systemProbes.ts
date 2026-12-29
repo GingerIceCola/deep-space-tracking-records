@@ -93,11 +93,15 @@ export function inPlanetSystem(probeId: string, state: SnapshotState, systemId: 
   return distance !== null && distance <= radius;
 }
 
+/** Closest a probe orbit may be drawn to its planet in the visual modes. */
+export const MIN_VISUAL_ORBIT_RADII = 1.24;
+const MIN_REAL_ORBIT_RADII = 1.03;
+
 /** Radial compression shared by moons and far-orbiting probes in visual size mode. */
 export function systemOrbitRadius(radiusKm: number, planetRadiusKm: number, sizeMode: 'visual' | 'real'): number {
   const ratio = radiusKm / planetRadiusKm;
   const value = sizeMode === 'real' ? ratio : Math.sqrt(ratio);
-  return Math.max(sizeMode === 'real' ? 1.02 : 1.04, value);
+  return Math.max(sizeMode === 'real' ? MIN_REAL_ORBIT_RADII : MIN_VISUAL_ORBIT_RADII, value);
 }
 
 /** Position (km, planet-centred ecliptic axes) on a local track at timeMs (linear between samples). */
@@ -146,18 +150,84 @@ interface Projected {
   r: number;
 }
 
+interface OrbitPlaneBasis {
+  e1: Vec3;
+  e2: Vec3;
+}
+
+function dotVec(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function crossVec(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/**
+ * Fits the orbital plane of a planet-centred track from its own samples.
+ * 2D draws local orbits in this plane (phase angle × mapped radius), so polar
+ * orbits remain clean ellipses instead of flipping across the planet when the
+ * ecliptic xy azimuth degenerates near the poles.
+ */
+function localOrbitBasis(points: LocalTrack['points']): OrbitPlaneBasis | null {
+  if (points.length < 3) return null;
+  const stride = Math.max(1, Math.floor(points.length / 96));
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  let far: Vec3 = [points[0][1], points[0][2], points[0][3]];
+  let farLen = Math.hypot(...far);
+  for (let i = 0; i + stride < points.length; i += stride) {
+    const a: Vec3 = [points[i][1], points[i][2], points[i][3]];
+    const b: Vec3 = [points[i + stride][1], points[i + stride][2], points[i + stride][3]];
+    const c = crossVec(a, b);
+    nx += c[0];
+    ny += c[1];
+    nz += c[2];
+    for (let j = 0; j < 2; j++) {
+      const p = j === 0 ? a : b;
+      const l = Math.hypot(p[0], p[1], p[2]);
+      if (l > farLen) {
+        far = p;
+        farLen = l;
+      }
+    }
+  }
+  let n: Vec3 = [nx, ny, nz];
+  const nLen = Math.hypot(n[0], n[1], n[2]);
+  if (!(nLen > 1e-9) || !(farLen > 1e-9)) return null;
+  n = [n[0] / nLen, n[1] / nLen, n[2] / nLen];
+  const d = dotVec(far, n);
+  let e1: Vec3 = [far[0] - n[0] * d, far[1] - n[1] * d, far[2] - n[2] * d];
+  const e1Len = Math.hypot(e1[0], e1[1], e1[2]);
+  if (!(e1Len > 1e-9)) return null;
+  e1 = [e1[0] / e1Len, e1[1] / e1Len, e1[2] / e1Len];
+  const e2raw = crossVec(n, e1);
+  const e2Len = Math.hypot(e2raw[0], e2raw[1], e2raw[2]);
+  if (!(e2Len > 1e-9)) return null;
+  return { e1, e2: [e2raw[0] / e2Len, e2raw[1] / e2Len, e2raw[2] / e2Len] };
+}
+
 /**
  * Projects a planet-centred km vector using a radial scale function to planet
- * radii. 2D keeps the stylised top-down convention (orbit radius = display
- * radius, xy direction only) so polar orbits remain a readable ring instead of
- * collapsing into an edge-on line; 3D keeps the full direction.
+ * radii. 3D keeps the true direction. 2D uses the track's own orbital plane
+ * when available (phase angle around that plane); otherwise it falls back to
+ * the historic top-down stylisation (radius × ecliptic xy direction).
  */
-function projectKm(pointKm: Vec3, radial: (rKm: number) => number): Projected {
+function projectKm(pointKm: Vec3, radial: (rKm: number) => number, basis?: OrbitPlaneBasis | null): Projected {
   const rKm = Math.hypot(pointKm[0], pointKm[1], pointKm[2]);
   const r = radial(rKm);
-  const xy = Math.hypot(pointKm[0], pointKm[1]);
-  const p2: [number, number] = xy > 1e-9 ? [(pointKm[0] / xy) * r, (pointKm[1] / xy) * r] : [r, 0];
   const inv = rKm > 1e-9 ? r / rKm : 0;
+  let p2: [number, number];
+  if (basis) {
+    const u = dotVec(pointKm, basis.e1);
+    const v = dotVec(pointKm, basis.e2);
+    const inPlane = Math.hypot(u, v);
+    p2 = inPlane > 1e-9 ? [(u / inPlane) * r, (v / inPlane) * r] : [r, 0];
+  } else {
+    const xy = Math.hypot(pointKm[0], pointKm[1]);
+    p2 = xy > 1e-9 ? [(pointKm[0] / xy) * r, (pointKm[1] / xy) * r] : [r, 0];
+  }
   return {
     p2,
     p3: [pointKm[0] * inv, pointKm[2] * inv, pointKm[1] * inv],
@@ -169,6 +239,7 @@ interface LocalArcCache {
   key: string;
   maxRatio: number;
   maxR: number;
+  basis: OrbitPlaneBasis | null;
   pts2: Array<[number, number]>;
   pts3: Array<[number, number, number]>;
 }
@@ -177,11 +248,12 @@ const localArcCache = new WeakMap<LocalTrack, LocalArcCache>();
 
 function localRadial(planetRadiusKm: number, sizeMode: 'visual' | 'real', maxRatio: number): (rKm: number) => number {
   const compress = sizeMode !== 'real' && maxRatio > LOCAL_TRUE_SCALE_MAX_RADII;
+  const floor = sizeMode === 'real' ? MIN_REAL_ORBIT_RADII : MIN_VISUAL_ORBIT_RADII;
   return (rKm) => {
     const ratio = rKm / planetRadiusKm;
-    // Short-period local orbits keep their true shape; the tiny 1.002 floor only
-    // guards against degenerate/zero-radius data.
-    return compress ? Math.max(1.04, Math.sqrt(ratio)) : Math.max(1.002, ratio);
+    // Low orbiters (MRO at ~1.06 R) keep their ellipse but are lifted off the
+    // surface so the orbit reads as an orbit instead of a ring on the planet.
+    return compress ? Math.max(floor, Math.sqrt(ratio)) : Math.max(floor, ratio);
   };
 }
 
@@ -195,16 +267,17 @@ function localArc(track: LocalTrack, planetRadiusKm: number, sizeMode: 'visual' 
     if (ratio > maxRatio) maxRatio = ratio;
   }
   const radial = localRadial(planetRadiusKm, sizeMode, maxRatio);
+  const basis = localOrbitBasis(track.points);
   const pts2: Array<[number, number]> = [];
   const pts3: Array<[number, number, number]> = [];
   let maxR = 0;
   for (const p of track.points) {
-    const proj = projectKm([p[1], p[2], p[3]], radial);
+    const proj = projectKm([p[1], p[2], p[3]], radial, basis);
     pts2.push(proj.p2);
     pts3.push(proj.p3);
     if (proj.r > maxR) maxR = proj.r;
   }
-  const entry: LocalArcCache = { key, maxRatio, maxR, pts2, pts3 };
+  const entry: LocalArcCache = { key, maxRatio, maxR, basis, pts2, pts3 };
   localArcCache.set(track, entry);
   return entry;
 }
@@ -215,6 +288,18 @@ function firstIndexAfter(points: LocalTrack['points'], timeMs: number): number {
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (points[mid][0] <= timeMs) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** First sample with timestamp >= timeMs (lower bound). */
+function firstIndexAtOrAfter(points: LocalTrack['points'], timeMs: number): number {
+  let lo = 0;
+  let hi = points.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid][0] < timeMs) lo = mid + 1;
     else hi = mid;
   }
   return lo;
@@ -272,14 +357,48 @@ export function buildPlanetSystemProbes(
       const curKm = localTrackPositionKm(localTrack, timeMs);
       if (Math.hypot(curKm[0], curKm[1], curKm[2]) > radiusKm) continue;
       const radial = localRadial(bodyRadiusKm, sizeMode, arc.maxRatio);
-      const current = projectKm(curKm, radial);
+      const current = projectKm(curKm, radial, arc.basis);
       maxR = Math.max(maxR, arc.maxR);
 
-      const split = firstIndexAfter(localTrack.points, timeMs);
-      const past2 = arc.pts2.slice(0, split);
-      const future2 = arc.pts2.slice(split);
-      const past3 = arc.pts3.slice(0, split);
-      const future3 = arc.pts3.slice(split);
+      // A 43-day local track contains hundreds of laps for MRO/TGO; drawing all
+      // of them turns the orbit into a fuzzy ring. Show one clean orbit around
+      // the selected moment. If that period would cross the track boundary
+      // (Juno's 33-day orbit inside the 44-day window), slide the whole period
+      // inside the available data so the loop still closes instead of losing
+      // 20% of the orbit to a clamp.
+      const periodMs = localTrack.periodSec ? localTrack.periodSec * 1000 : 0;
+      let from = 0;
+      let to = arc.pts3.length;
+      if (periodMs > 0) {
+        const trackStart = localTrack.start;
+        const trackEnd = localTrack.end;
+        let winStart = timeMs - periodMs * 0.78;
+        let winEnd = timeMs + periodMs * 0.22;
+        if (periodMs >= trackEnd - trackStart) {
+          winStart = trackStart;
+          winEnd = trackEnd;
+        } else {
+          if (winStart < trackStart) {
+            winStart = trackStart;
+            winEnd = trackStart + periodMs;
+          }
+          if (winEnd > trackEnd) {
+            winEnd = trackEnd;
+            winStart = trackEnd - periodMs;
+          }
+        }
+        const fromIdx = firstIndexAtOrAfter(localTrack.points, winStart);
+        const toIdx = firstIndexAfter(localTrack.points, winEnd);
+        if (toIdx > fromIdx + 1) {
+          from = fromIdx;
+          to = toIdx;
+        }
+      }
+      const split = Math.min(Math.max(firstIndexAfter(localTrack.points, timeMs), from), to);
+      const past2 = arc.pts2.slice(from, split);
+      const future2 = arc.pts2.slice(split, to);
+      const past3 = arc.pts3.slice(from, split);
+      const future3 = arc.pts3.slice(split, to);
       past2.push(current.p2);
       past3.push(current.p3);
       future2.unshift(current.p2);
@@ -355,6 +474,8 @@ export function buildPlanetSystemProbes(
     });
   }
 
-  layout.fitRadius = Math.max(2.4, maxR * 1.16);
+  // Generous margin keeps the far apoapsis (Juno) clear of the time bar at the
+  // bottom of the stage instead of tucking the marker under the overlay.
+  layout.fitRadius = Math.max(2.4, maxR * 1.5);
   return layout;
 }

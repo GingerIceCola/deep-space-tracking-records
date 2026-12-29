@@ -26,7 +26,7 @@ import {
   type SizeMode,
   type SnapshotState,
 } from '../lib/scene';
-import { BODY_VISUALS, earthMoonBodyFraction, solarBodyFraction } from '../lib/bodyVisuals';
+import { BODY_VISUALS, earthMoonBodyFraction, solarDisplayFraction } from '../lib/bodyVisuals';
 import { bodySystemId } from '../lib/bodySystems';
 import {
   SATELLITE_BY_ID,
@@ -569,6 +569,8 @@ interface RigProps {
   inspect: InspectTarget | null;
   safeShift: MapSafeShift;
   zoomRatioRef: { current: number };
+  /** Direction from the focused planet toward the Sun (null in the solar overview). */
+  lightDir?: [number, number, number] | null;
 }
 
 function CameraRig({
@@ -584,6 +586,7 @@ function CameraRig({
   inspect,
   safeShift,
   zoomRatioRef,
+  lightDir = null,
 }: RigProps) {
   const { camera, size } = useThree();
   const safeRef = useRef({ x: 0, y: 0 });
@@ -592,6 +595,11 @@ function CameraRig({
   const goal = useRef<{ pos: THREE.Vector3; target: THREE.Vector3; tolerance: number } | null>(null);
   const inspectRef = useRef<InspectTarget | null>(inspect);
   inspectRef.current = inspect;
+  // Read the latest light direction when the framing effect runs, but never put
+  // it in the dependency array: the clock ticks every second and would yank the
+  // camera back from wherever the user rotated it.
+  const lightDirRef = useRef(lightDir);
+  lightDirRef.current = lightDir;
   const inspectActive = inspect !== null;
 
   useEffect(() => {
@@ -603,7 +611,19 @@ function CameraRig({
     const halfH = Math.atan(Math.tan(halfV) * aspect);
     const dist = (fitRadius / Math.sin(Math.min(halfV, halfH))) * 0.99;
     baseDistRef.current = Math.max(dist, 1e-6);
-    const dir = new THREE.Vector3(0.42, 0.5, 0.76).normalize();
+    const baseDir = new THREE.Vector3(0.42, 0.5, 0.76).normalize();
+    let dir = baseDir;
+    const ld = lightDirRef.current;
+    if (ld) {
+      const sun = new THREE.Vector3(ld[0], ld[1], ld[2]);
+      if (sun.lengthSq() > 1e-10) {
+        // System/Earth–Moon views: keep a three-quarter presentation angle but
+        // place the camera mostly on the sunlit side so textures are visible
+        // instead of showing a black night hemisphere for half the year.
+        dir = sun.normalize().addScaledVector(baseDir, 0.55).normalize();
+        if (dir.lengthSq() < 1e-8) dir = baseDir;
+      }
+    }
     const target = new THREE.Vector3(0, 0, 0);
     goal.current = {
       pos: target.clone().addScaledVector(dir, dist),
@@ -790,10 +810,13 @@ function SceneContent(props: SceneContentProps) {
     }
     return textureIdsForFrame(frame, preset, isolated);
   }, [frame, preset, isolated, focusMoon?.def.id, focusSystem?.planetId]);
-  const { textures, details, ready: texturesReady } = useSolarTextures(
+  const overviewView = !focusActive && !atEarthMoon && !isolated;
+  const { textures, details } = useSolarTextures(
     texIds,
-    !softwareGL,
-    focusActive ? 1024 : 512,
+    // Overview planets are only a few pixels wide: skip derived normal/roughness
+    // maps there; focused systems, Earth–Moon and close-ups still get them.
+    !softwareGL && !overviewView,
+    512,
   );
 
   const orbitLines = useMemo(
@@ -891,7 +914,7 @@ function SceneContent(props: SceneContentProps) {
         const parentVisual = BODY_VISUALS[b.def.id];
         if (!defs || !parentVisual) return [];
         const parentPos = toThree(b.display);
-        const parentRadius = fitRadius * solarBodyFraction(b.def.id, sizeMode) * sizeFactor;
+        const parentRadius = fitRadius * solarDisplayFraction(b.def.id, sizeMode) * sizeFactor;
         return defs.map((sat) => {
           const dir = satelliteOffsetThree(sat, time, parentVisual.obliquityDeg);
           const orbitR = parentRadius * satelliteOrbitFactor(sat, parentVisual.radiusKm, sizeMode);
@@ -1008,6 +1031,7 @@ function SceneContent(props: SceneContentProps) {
         inspect={inspect}
         safeShift={safeShift}
         zoomRatioRef={zoomRatioRef}
+        lightDir={focusActive ? focusSunDir : atEarthMoon ? sunDirArr : null}
       />
       <TrackballControls
         ref={controlsRef as never}
@@ -1072,8 +1096,7 @@ function SceneContent(props: SceneContentProps) {
 
       {!isolated &&
         (focusActive ? (
-          texturesReady &&
-          (focusMoon ? (
+          focusMoon ? (
             <MoonFocusBodies
               key={`moon-${focusMoon.def.id}`}
               def={focusMoon.def}
@@ -1093,35 +1116,31 @@ function SceneContent(props: SceneContentProps) {
               sunDir={focusSunDir}
               lite={softwareGL}
             />
-          ) : null)
+          ) : null
         ) : atEarthMoon ? (
-          texturesReady && (
-            <EarthMoonBodies
-              key="em"
-              fitRadius={fitRadius}
-              moonPosition={moonItem ? toThree(moonItem.display) : [0, 0, 0]}
-              sunDir={sunDirArr}
-              timeMs={time}
-              textures={textures}
-              details={details}
-              lite={softwareGL}
-            />
-          )
+          <EarthMoonBodies
+            key="em"
+            fitRadius={fitRadius}
+            moonPosition={moonItem ? toThree(moonItem.display) : [0, 0, 0]}
+            sunDir={sunDirArr}
+            timeMs={time}
+            textures={textures}
+            details={details}
+            lite={softwareGL}
+          />
         ) : (
-          texturesReady && (
-            <SolarBodies
-              key="solar"
-              bodies={solarBodies}
-              satellites={satelliteItems}
-              fitRadius={fitRadius}
-              sizeFactor={sizeFactor}
-              sizeMode={sizeMode}
-              timeMs={time}
-              textures={textures}
-              details={details}
-              lite={softwareGL}
-            />
-          )
+          <SolarBodies
+            key="solar"
+            bodies={solarBodies}
+            satellites={satelliteItems}
+            fitRadius={fitRadius}
+            sizeFactor={sizeFactor}
+            sizeMode={sizeMode}
+            timeMs={time}
+            textures={textures}
+            details={details}
+            lite={softwareGL}
+          />
         ))}
 
       <ProbeModels
@@ -1263,7 +1282,7 @@ function MarkerOverlay({
   for (const b of bodyItems) {
     const vis = BODY_VISUALS[b.def.id];
     if (!vis) continue;
-    const r = atEarthMoon ? earthMoonBodyFraction(b.def.id) : solarBodyFraction(b.def.id, sizeMode);
+    const r = atEarthMoon ? earthMoonBodyFraction(b.def.id) : solarDisplayFraction(b.def.id, sizeMode);
     bodyRadius.set(`body:${b.def.id}`, fitRadius * r * sizeFactor);
   }
   const bodyRadiusRef = useRef(bodyRadius);
