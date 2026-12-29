@@ -73,7 +73,22 @@ export function normalRgbaFromLuma(
   h: number,
   strength: number,
 ): Uint8Array {
-  const height = blurHeight(luma, w, h, 2, 1);
+  return normalRgbaFromHeight(blurHeight(luma, w, h, 2, 1), w, h, strength);
+}
+
+/**
+ * Tangent-space normal map from a height field (already-smoothed unless
+ * `smooth` is passed). Shared by albedo-derived planet relief and the
+ * procedural moon height maps.
+ */
+export function normalRgbaFromHeight(
+  rawHeight: Float32Array,
+  w: number,
+  h: number,
+  strength: number,
+  smooth = false,
+): Uint8Array {
+  const height = smooth ? blurHeight(rawHeight, w, h, 2, 1) : rawHeight;
   const out = new Uint8Array(w * h * 4);
   const k = strength * 6;
   for (let y = 0; y < h; y++) {
@@ -140,6 +155,31 @@ export function oceanRoughnessRgba(
     const isOcean = Math.max(0, Math.min(1, soft[i]));
     const base = lum > 0.74 && isOcean < 0.5 ? iceRoughness : landRoughness;
     const rough = base + (oceanRoughness - base) * isOcean;
+    const v = Math.round(rough * 255);
+    out[p] = v;
+    out[p + 1] = v;
+    out[p + 2] = v;
+    out[p + 3] = 255;
+  }
+  return out;
+}
+
+/**
+ * Roughness map derived from luminance for airless/icy bodies: darker albedo
+ * reads as rougher regolith, brighter ice/frost as smoother. Written to all RGB
+ * channels so it works as a standard green-channel roughness map.
+ */
+export function lumaRoughnessRgba(
+  luma: Float32Array,
+  w: number,
+  h: number,
+  darkRoughness: number,
+  brightRoughness: number,
+): Uint8Array {
+  const out = new Uint8Array(w * h * 4);
+  for (let i = 0, p = 0; i < luma.length; i++, p += 4) {
+    const t = Math.min(1, Math.max(0, luma[i]));
+    const rough = darkRoughness + (brightRoughness - darkRoughness) * t;
     const v = Math.round(rough * 255);
     out[p] = v;
     out[p + 1] = v;

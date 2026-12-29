@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AboutModal from './components/AboutModal';
 import MissionDetail from './components/MissionDetail';
 import MissionList from './components/MissionList';
@@ -7,6 +7,7 @@ import SystemBackBar from './components/SystemBackBar';
 import TimeBar from './components/TimeBar';
 import TopBar from './components/TopBar';
 import { useClock, useEffectiveTime } from './hooks/useClock';
+import { useLocalTracks } from './hooks/useLocalTracks';
 import { useSunLight } from './hooks/useSunLight';
 import { useTracks } from './hooks/useTracks';
 import { useUrlSync } from './hooks/useUrlSync';
@@ -14,7 +15,8 @@ import { AU_KM, EARTH_MOON_VIEW_RADIUS_KM, clamp, seriesCoverage } from './lib/a
 import { ALL_CATEGORIES } from './lib/catalogMeta';
 import { loadSiteData, type SiteData } from './lib/data';
 import { formatDate, formatKm, formatRelativeAge } from './lib/format';
-import { probeModelFor, probeModelSupportsFrame } from './lib/probeModels';
+import { probeModelForOrbit, probeModelSupportsFrame } from './lib/probeModels';
+import { resolveMissionRoute, type MissionRoute } from './lib/missionRoute';
 import {
   computeSnapshot,
   filterMissions,
@@ -22,10 +24,74 @@ import {
   sortMissions,
   type ProbeSnapshot,
 } from './lib/scene';
+import { surfaceAssetForMission } from './lib/surfaceSites';
 import MapStage from './views/MapStage';
 import { useAppStore } from './store/useAppStore';
 
+const SurfaceScene = lazy(() => import('./views/SurfaceScene'));
+
 const HOUR_MS = 3_600_000;
+
+/** State patch for "click a probe → enter its system + select it". */
+function buildRoutePatch(
+  route: MissionRoute,
+  s: ReturnType<typeof useAppStore.getState>,
+  probe: ProbeSnapshot | undefined,
+  opts: { keepList: boolean; resetFilters: boolean },
+): Partial<ReturnType<typeof useAppStore.getState>> {
+  const base = {
+    selectedId: route.id,
+    inspectRequest: null,
+    listOpen: opts.keepList,
+  };
+  const currentSystem = s.frame === 'earthMoon' ? 'earth' : s.systemId;
+  if (route.systemId === 'earth') {
+    const entering = currentSystem !== 'earth';
+    return {
+      ...base,
+      frame: 'earthMoon',
+      systemId: null,
+      moonId: null,
+      mapBodyId: route.mapBodyId,
+      ...(entering
+        ? {
+            preset: 'full',
+            bodyFilter: 'earth',
+            ...(opts.resetFilters ? { category: 'all' as const, query: '' } : {}),
+          }
+        : {}),
+    };
+  }
+  if (route.systemId) {
+    const entering = currentSystem !== route.systemId;
+    return {
+      ...base,
+      frame: 'solar',
+      systemId: route.systemId,
+      moonId: null,
+      mapBodyId: route.mapBodyId,
+      ...(entering
+        ? {
+            preset: 'full',
+            bodyFilter: route.systemId,
+            ...(opts.resetFilters ? { category: 'all' as const, query: '' } : {}),
+          }
+        : {}),
+    };
+  }
+  // Heliocentric / LIS / interplanetary: stay (or return) to the solar overview.
+  const nextPreset =
+    s.preset === 'inner' && probe?.available && probe.distSunKm / AU_KM > 2.3 ? 'full' : s.preset;
+  return {
+    ...base,
+    frame: 'solar',
+    systemId: null,
+    moonId: null,
+    mapBodyId: null,
+    bodyFilter: null,
+    ...(nextPreset !== s.preset ? { preset: nextPreset } : {}),
+  };
+}
 
 export default function App() {
   const [data, setData] = useState<SiteData | null>(null);
@@ -97,6 +163,8 @@ function Site({ data }: { data: SiteData }) {
   const bodyFilter = useAppStore((s) => s.bodyFilter);
   const systemId = useAppStore((s) => s.systemId);
   const moonId = useAppStore((s) => s.moonId);
+  const mapBodyId = useAppStore((s) => s.mapBodyId);
+  const sceneMissionId = useAppStore((s) => s.sceneMissionId);
   const selectedId = useAppStore((s) => s.selectedId);
   const hoverId = useAppStore((s) => s.hoverId);
   const category = useAppStore((s) => s.category);
@@ -142,6 +210,23 @@ function Site({ data }: { data: SiteData }) {
     [manifest, snapshot, time],
   );
 
+  // Shared links can carry only `sel=…` (or a stale system); once data is ready,
+  // normalize the drill-down level to the probe's current planetary system and
+  // surface map. Runs once so later user navigation is never overridden.
+  const routeNormalizedRef = useRef(false);
+  useEffect(() => {
+    if (routeNormalizedRef.current) return;
+    routeNormalizedRef.current = true;
+    const s = useAppStore.getState();
+    if (!s.selectedId || !manifest.missions.some((m) => m.id === s.selectedId)) return;
+    const route = resolveMissionRoute(s.selectedId, snapshotState);
+    const probe = snapshotState.byId[s.selectedId];
+    const keepList = s.view === '2d' && route.mapBodyId ? false : s.listOpen;
+    useAppStore.setState(
+      buildRoutePatch(route, s, probe, { keepList, resetFilters: false }),
+    );
+  }, [manifest, snapshotState]);
+
   const filteredMissions = useMemo(
     () =>
       sortMissions(
@@ -154,6 +239,7 @@ function Site({ data }: { data: SiteData }) {
   const matchIds = useMemo(() => new Set(filteredMissions.map((m) => m.id)), [filteredMissions]);
 
   const tracks = useTracks(manifest, selectedId, frame, showAllTracks);
+  const localTracks = useLocalTracks(systemId, snapshotState);
 
   const selectedMission = selectedId ? manifest.missions.find((m) => m.id === selectedId) ?? null : null;
   const selectedProbe = selectedId ? snapshotState.byId[selectedId] : null;
@@ -178,11 +264,27 @@ function Site({ data }: { data: SiteData }) {
       ? `星历快照生成于 ${formatRelativeAge(manifest.updatedAt, nowMs)}，可能已过期，请等待自动更新。`
       : null;
 
+  const routeMission = useCallback(
+    (id: string) => {
+      const s = useAppStore.getState();
+      const narrow = typeof window !== 'undefined' && window.innerWidth <= 940;
+      const route = resolveMissionRoute(id, snapshotState);
+      const closeListForMap = s.view === '2d' && route.mapBodyId !== null;
+      const keepList = narrow || closeListForMap ? false : s.listOpen;
+      const probe = snapshotState.byId[id];
+      useAppStore.setState(buildRoutePatch(route, s, probe, { keepList, resetFilters: true }));
+    },
+    [snapshotState],
+  );
   const handleSelect = useCallback(
     (id: string | null) => {
-      selectMission(id);
+      if (!id) {
+        selectMission(null);
+        return;
+      }
+      routeMission(id);
     },
-    [selectMission],
+    [routeMission, selectMission],
   );
   const handleHover = useCallback(
     (id: string | null) => {
@@ -196,36 +298,9 @@ function Site({ data }: { data: SiteData }) {
 
   const handlePick = useCallback(
     (id: string) => {
-      const s = useAppStore.getState();
-      const narrow = typeof window !== 'undefined' && window.innerWidth <= 940;
-      const keepList = narrow ? false : s.listOpen;
-      const p: ProbeSnapshot | undefined = snapshotState.byId[id];
-      if (s.frame === 'earthMoon' && p && p.distEarthKm > EARTH_MOON_VIEW_RADIUS_KM * 1.02) {
-        useAppStore.setState({
-          frame: 'solar',
-          preset: 'full',
-          systemId: null,
-          moonId: null,
-          selectedId: id,
-          listOpen: keepList,
-          inspectRequest: null,
-        });
-        return;
-      }
-      if (s.frame === 'solar' && !s.systemId && s.preset === 'inner' && p && p.distSunKm / AU_KM > 2.3) {
-        useAppStore.setState({
-          preset: 'full',
-          systemId: null,
-          moonId: null,
-          selectedId: id,
-          listOpen: keepList,
-          inspectRequest: null,
-        });
-        return;
-      }
-      useAppStore.setState({ selectedId: id, listOpen: keepList, inspectRequest: null });
+      routeMission(id);
     },
-    [snapshotState.byId],
+    [routeMission],
   );
 
   const handleClearFilters = useCallback(() => {
@@ -267,11 +342,13 @@ function Site({ data }: { data: SiteData }) {
     (outsideEarthMoon || outsideInner || outsideFull) &&
     !followSelected;
 
-  const selectedModel = selectedMission ? probeModelFor(selectedMission.id) : null;
+  const selectedSurfaceRef = selectedMission ? surfaceAssetForMission(selectedMission.id) : null;
+  const selectedModel = selectedMission ? probeModelForOrbit(selectedMission.id) : null;
   const selectedModelInFrame = selectedModel ? probeModelSupportsFrame(selectedModel, frame) : false;
   const canInspectModel = Boolean(
     view === '3d' &&
       selectedMission &&
+      !selectedSurfaceRef &&
       selectedProbe?.available &&
       !outsideEarthMoon &&
       !outsideInner &&
@@ -282,6 +359,7 @@ function Site({ data }: { data: SiteData }) {
   const modelNeedsEarthMoon = Boolean(
     view === '3d' &&
       selectedMission &&
+      !selectedSurfaceRef &&
       selectedProbe?.available &&
       selectedModel &&
       !selectedModelInFrame &&
@@ -292,6 +370,47 @@ function Site({ data }: { data: SiteData }) {
     if (selectedId) requestInspect(selectedId);
   }, [requestInspect, selectedId]);
   const handleSwitchEarthMoon = useCallback(() => setFrame('earthMoon'), [setFrame]);
+  const handleEnterSurface = useCallback(() => {
+    if (selectedId) useAppStore.getState().openSurfaceScene(selectedId);
+  }, [selectedId]);
+  const handleShowSurfaceMap = useCallback(() => {
+    setView('2d');
+  }, [setView]);
+  const closeSurfaceScene = useAppStore((s) => s.closeSurfaceScene);
+  const handleCloseSurfaceScene = useCallback(() => closeSurfaceScene(), [closeSurfaceScene]);
+
+  // Restore keyboard focus to the surface trigger when the full-screen scene closes.
+  const hadSceneRef = useRef(false);
+  useEffect(() => {
+    if (sceneMissionId) {
+      hadSceneRef.current = true;
+      return;
+    }
+    if (!hadSceneRef.current) return;
+    hadSceneRef.current = false;
+    window.requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLButtonElement>('.detail-model-btn, .detail-surface-map-btn')
+        ?.focus({ preventScroll: true });
+    });
+  }, [sceneMissionId]);
+
+  if (sceneMissionId) {
+    return (
+      <Suspense
+        fallback={
+          <div className="surface-scene is-loading" role="status" aria-live="polite">
+            <div className="scene-loading">
+              <span className="scene-loading-orbit" aria-hidden="true" />
+              <span>正在载入火星地表场景…</span>
+            </div>
+          </div>
+        }
+      >
+        <SurfaceScene manifest={manifest} missionId={sceneMissionId} onClose={handleCloseSurfaceScene} />
+      </Suspense>
+    );
+  }
 
   return (
     <div
@@ -336,6 +455,7 @@ function Site({ data }: { data: SiteData }) {
               showAllTracks={showAllTracks}
               showLabels={showLabels}
               tracks={tracks}
+              localTracks={localTracks}
               onSelect={handleSelect}
               onHover={handleHover}
               onEnterEarthMoon={handleEnterEarthMoon}
@@ -366,6 +486,7 @@ function Site({ data }: { data: SiteData }) {
             expired={expired}
             frame={frame}
             preset={preset}
+            viewMode={view}
             canInspectModel={canInspectModel}
             modelNeedsEarthMoon={modelNeedsEarthMoon}
             inspecting={inspecting}
@@ -373,6 +494,8 @@ function Site({ data }: { data: SiteData }) {
             onShowInView={handleShowInView}
             onInspectModel={handleInspectModel}
             onSwitchEarthMoon={handleSwitchEarthMoon}
+            onEnterSurface={selectedSurfaceRef?.asset.scene ? handleEnterSurface : undefined}
+            onShowSurfaceMap={selectedSurfaceRef ? handleShowSurfaceMap : undefined}
             onOpenAbout={openAbout}
           />
         )}

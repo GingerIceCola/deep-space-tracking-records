@@ -1,8 +1,10 @@
 import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react';
 import type { FrameKind, PresetKind, ScaleMode, SizeMode, SnapshotState } from '../lib/scene';
-import type { Manifest, Snapshot } from '../lib/schema';
+import type { LocalTrack, Manifest, Snapshot } from '../lib/schema';
 import type { CategoryFilter, ViewMode } from '../store/useAppStore';
+import { useAppStore } from '../store/useAppStore';
 import Solar2D, { type TrackMaps } from './Solar2D';
+import SurfaceMap2D from './SurfaceMap2D';
 
 const Solar3D = lazy(() => import('./Solar3D'));
 
@@ -23,6 +25,8 @@ export interface MapStageProps {
   showAllTracks: boolean;
   showLabels: boolean;
   tracks: TrackMaps;
+  /** Fine-cadence planet-centred tracks for the currently opened system. */
+  localTracks: Record<string, LocalTrack | undefined>;
   onSelect: (id: string | null) => void;
   onHover: (id: string | null) => void;
   onEnterEarthMoon: () => void;
@@ -74,15 +78,21 @@ function SceneLoading() {
 }
 
 export default function MapStage(props: MapStageProps) {
-  const { view, category: _category, onSwitchTo2D, ...rest } = props;
+  const { view, category: _category, onSwitchTo2D, manifest, selectedId, onSelect, ...rest } = props;
+  const mapBodyId = useAppStore((s) => s.mapBodyId);
+  const showSurfaceMap = view === '2d' && mapBodyId !== null;
   return (
-    <div className="map-stage" data-view={view}>
+    <div className="map-stage" data-view={view} data-surface-map={showSurfaceMap ? mapBodyId : undefined}>
       {view === '2d' ? (
-        <Solar2D {...props} />
+        showSurfaceMap ? (
+          <SurfaceMap2D manifest={manifest} selectedId={selectedId} onSelect={onSelect} />
+        ) : (
+          <Solar2D {...props} />
+        )
       ) : (
         <SceneErrorBoundary onSwitchTo2D={onSwitchTo2D}>
           <Suspense fallback={<SceneLoading />}>
-            <Solar3D {...rest} />
+            <Solar3D {...rest} manifest={manifest} selectedId={selectedId} onSelect={onSelect} />
           </Suspense>
         </SceneErrorBoundary>
       )}

@@ -10,6 +10,8 @@ import {
   solarBodyFraction,
 } from '../../src/lib/bodyVisuals';
 import { probeGlyphKind } from '../../src/lib/catalogMeta';
+import { SATELLITES } from '../../src/lib/satellites';
+import { MOON_SURFACES } from '../../src/lib/satelliteTextures';
 
 const publicDir = path.resolve(process.cwd(), 'public');
 
@@ -32,7 +34,7 @@ describe('body visual metadata', () => {
 
   it('ships every referenced texture locally', () => {
     for (const v of Object.values(BODY_VISUALS)) {
-      const files = [v.texture, v.clouds, v.ring?.texture].filter((x): x is string => !!x);
+      const files = [v.texture, v.clouds, v.nightMap, v.ring?.texture].filter((x): x is string => !!x);
       for (const url of files) {
         const file = path.join(publicDir, url.replace(/^\/+/, ''));
         expect(fs.existsSync(file), `missing texture ${url}`).toBe(true);
@@ -42,6 +44,30 @@ describe('body visual metadata', () => {
         expect(fs.statSync(small).size).toBeGreaterThan(500);
       }
     }
+  });
+
+  it('gives every natural satellite a recipe and real maps where bundled', () => {
+    for (const sat of SATELLITES) {
+      const v = BODY_VISUALS[sat.id];
+      expect(v, sat.id).toBeDefined();
+      expect(v.recipe, `${sat.id} recipe`).toBeDefined();
+      expect(MOON_SURFACES[sat.id], `${sat.id} procedural surface spec`).toBeDefined();
+      if (v.texture) {
+        expect(v.texture, `${sat.id} texture path`).toBe(`/textures/2k_${sat.id}.jpg`);
+        expect(v.relief, `${sat.id} relief`).toBeGreaterThan(0);
+      }
+      if (v.shape) {
+        expect(v.shape, `${sat.id} shape`).toHaveLength(3);
+        for (const factor of v.shape) {
+          expect(factor, `${sat.id} shape factor`).toBeGreaterThan(0.5);
+          expect(factor, `${sat.id} shape factor`).toBeLessThan(1.5);
+        }
+      }
+    }
+    expect(BODY_VISUALS.europa.texture).toBe('/textures/2k_europa.jpg');
+    expect(BODY_VISUALS.io.texture).toBe('');
+    expect(BODY_VISUALS.titan.atmosphere?.strength).toBeGreaterThan(0.5);
+    expect(BODY_VISUALS.earth.nightMap).toBe('/textures/2k_earth_nightmap.jpg');
   });
 
   it('derives body sizes from real radii with the Sun largest', () => {

@@ -1,0 +1,942 @@
+/* ==========================================================================
+   DSTR · Surface maps, landing popovers and rover surface scenes
+   Built on the same tokens as global.css: solid content, quiet chrome, one
+   accent blue, large tabular numbers.
+   ========================================================================== */
+
+/* ---- 2D equirectangular landing map ------------------------------------- */
+
+.view2d.surface-map {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: radial-gradient(88% 82% at 50% 46%, #09090b 0%, #050506 58%, #030304 100%);
+  animation: surfaceMapIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes surfaceMapIn {
+  from {
+    opacity: 0;
+    transform: scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.surface-map-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 128px 28px 102px;
+}
+
+/* Leave the side panels free on desktop: the map owns the remaining stage. */
+@media (min-width: 941px) {
+  .app.has-list .surface-map {
+    left: var(--list-w);
+  }
+  .app.has-detail .surface-map {
+    right: var(--detail-w);
+  }
+}
+
+.surface-map-sheet {
+  position: relative;
+  flex: none;
+  /* Pins near the ±180° seam may overhang the rounded map edge instead of clipping. */
+  overflow: visible;
+  border-radius: 20px;
+  border: 1px solid var(--hairline);
+  background: #0b0a0a;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.6);
+  isolation: isolate;
+  animation: surfaceSheetIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes surfaceSheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.surface-map-texture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  border-radius: 20px;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+.surface-map-shade {
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 120% at 50% 42%, transparent 52%, rgba(3, 3, 4, 0.34) 100%),
+    linear-gradient(to bottom, rgba(3, 3, 4, 0.46) 0%, rgba(3, 3, 4, 0.04) 22%, transparent 76%, rgba(3, 3, 4, 0.32) 100%);
+}
+.surface-map-heading {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 11px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(9, 10, 13, 0.68);
+  pointer-events: none;
+}
+.surface-map-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.6);
+}
+.surface-map-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.surface-map-count {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-map-heading .surface-map-kicker {
+  color: rgba(255, 255, 255, 0.62);
+}
+.surface-map-heading .surface-map-count {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.surface-map-pins {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.surface-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: block;
+  width: 36px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+.surface-pin-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.82);
+  background: rgba(6, 7, 9, 0.55);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.surface-pin-dot span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+.surface-pin:hover .surface-pin-dot,
+.surface-pin:focus-visible .surface-pin-dot {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.12), 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+.surface-pin.is-selected .surface-pin-dot {
+  border-color: var(--canvas-accent);
+  background: rgba(10, 132, 255, 0.26);
+  box-shadow: 0 0 0 6px rgba(10, 132, 255, 0.13), 0 4px 16px rgba(0, 0, 0, 0.5);
+}
+.surface-pin.is-selected .surface-pin-dot span {
+  background: var(--canvas-accent);
+  transform: scale(1.1);
+}
+.surface-pin-label {
+  position: absolute;
+  left: 36px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  padding: 5px 10px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(9, 10, 13, 0.82);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  text-align: left;
+  white-space: nowrap;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.surface-pin.is-left .surface-pin-label {
+  left: auto;
+  right: 36px;
+  align-items: flex-end;
+  text-align: right;
+}
+.surface-pin:hover .surface-pin-label {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(16, 17, 21, 0.94);
+}
+.surface-pin.is-selected .surface-pin-label {
+  border-color: rgba(76, 166, 255, 0.55);
+  background: rgba(12, 18, 28, 0.95);
+}
+.surface-pin-name {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  color: var(--text);
+}
+.surface-pin-odo {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+.surface-pin.is-selected .surface-pin-odo {
+  color: rgba(235, 235, 245, 0.76);
+}
+@media (min-width: 941px) {
+  .surface-map.has-popover .surface-pin.is-selected .surface-pin-label {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+.surface-pin:focus-visible {
+  outline: 2px solid var(--canvas-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Earth–Moon 2D: drill into the Moon's flat landing map ---------------- */
+
+.moon-map-launch {
+  position: absolute;
+  left: var(--edge);
+  bottom: 72px;
+  z-index: 6;
+  transition: opacity 0.15s ease;
+}
+.moon-map-launch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px 0 11px;
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.moon-map-launch button:hover {
+  background: rgba(26, 27, 31, 0.88);
+  color: #ffffff;
+}
+.moon-map-launch button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.app.has-list .moon-map-launch {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (max-width: 940px) {
+  .moon-map-launch {
+    left: 12px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 174px + 52px);
+  }
+  .moon-map-launch button {
+    height: 44px;
+  }
+}
+
+/* ---- Landing popover ---------------------------------------------------- */
+
+.surface-popover {
+  position: absolute;
+  z-index: 12;
+  width: min(332px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 20px 20px 16px;
+  border-radius: 22px;
+  border: 1px solid var(--hairline-strong);
+  background: linear-gradient(180deg, #18191d 0%, #111216 100%);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+  animation: surfacePopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes surfacePopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.surface-pop-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  color: var(--text-2);
+}
+.surface-pop-close:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+.surface-pop-eyebrow {
+  margin: 0 36px 7px 0;
+}
+.surface-pop-title {
+  margin: 0 36px 4px 0;
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  color: var(--text);
+}
+.surface-pop-site {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.surface-pop-assets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.surface-pop-asset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.surface-pop-asset:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+.surface-pop-asset.is-active {
+  color: var(--text);
+  border-color: rgba(76, 166, 255, 0.55);
+  background: rgba(10, 132, 255, 0.16);
+}
+.surface-pop-asset-kind {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+.surface-pop-asset.is-active .surface-pop-asset-kind {
+  color: rgba(235, 235, 245, 0.72);
+}
+.surface-pop-metric {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 14px 0 13px;
+  border-top: 1px solid var(--hairline);
+}
+.surface-pop-metric-label {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+.surface-pop-metric-value {
+  margin-top: 2px;
+  font-size: 38px;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.surface-pop-metric-asof {
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.surface-pop-kindline {
+  margin: 0;
+  padding: 13px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+  color: var(--text-2);
+}
+.surface-pop-facts {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 13px 0;
+  border-top: 1px solid var(--hairline);
+}
+.surface-pop-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.surface-pop-facts dt {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.surface-pop-facts dd {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.surface-pop-note {
+  margin: 0 0 13px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-3);
+}
+.surface-pop-cta {
+  width: 100%;
+  margin-top: 2px;
+}
+.surface-pop-unavailable {
+  margin: 3px 0 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+.surface-pop-source {
+  margin-top: 12px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.surface-pop-source a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  text-decoration: none;
+}
+.surface-pop-source a:hover {
+  color: var(--canvas-accent);
+  text-decoration: underline;
+}
+
+@media (max-width: 940px) {
+  .surface-map-inner {
+    align-items: flex-start;
+    padding: 172px 12px 132px;
+  }
+  .app.has-detail .surface-map-inner {
+    padding-bottom: min(48dvh, 430px);
+  }
+  .surface-map-sheet {
+    border-radius: 16px;
+  }
+  .surface-map-texture,
+  .surface-map-shade {
+    border-radius: 16px;
+  }
+  .surface-map-heading {
+    top: 10px;
+    left: 10px;
+    gap: 6px;
+    padding: 5px 9px 6px;
+  }
+  .surface-map-title {
+    font-size: 12.5px;
+  }
+  .surface-map-kicker {
+    display: none;
+  }
+  .surface-pin-name {
+    max-width: 150px;
+    font-size: 11.5px;
+  }
+  .surface-pin-label {
+    padding: 5px 8px 6px;
+  }
+  /* On the narrow map only the selected landing gets a label; the bottom
+     detail sheet carries the full identity and mileage. */
+  .surface-pin:not(.is-selected) .surface-pin-label {
+    display: none;
+  }
+  .surface-pin.is-selected .surface-pin-label {
+    left: 50%;
+    right: auto;
+    top: auto;
+    bottom: 38px;
+    transform: translateX(-50%);
+    align-items: center;
+    text-align: center;
+  }
+  /* The bottom detail sheet is the mobile landing card; the desktop popover is hidden. */
+  .surface-popover {
+    display: none;
+  }
+}
+
+/* ---- Mission detail: surface summary card -------------------------------- */
+
+.detail-surface-card {
+  margin-top: 18px;
+  padding: 16px 0 2px;
+  border-top: 1px solid var(--line);
+}
+.detail-surface-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.surface-card-kicker {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.surface-card-site {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.surface-card-odometer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 13px;
+}
+.surface-card-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+.surface-card-value-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.surface-card-value {
+  font-size: 42px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.surface-card-asof {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.surface-card-lander {
+  margin: 14px 0 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text);
+}
+.surface-card-facts {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0 0;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+.surface-card-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.surface-card-facts dt {
+  font-size: 12.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.surface-card-facts dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.surface-card-source {
+  margin: 12px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+.summary-metrics.is-surface-secondary {
+  margin-top: 0;
+  padding: 14px 0 16px;
+  border-top: 0;
+}
+.summary-metrics.is-surface-secondary .summary-row {
+  margin-top: 0;
+  gap: 28px;
+}
+.summary-metrics.is-surface-secondary .summary-metric-value {
+  font-size: 17px;
+}
+@media (max-width: 940px) {
+  .detail-surface-card {
+    margin-top: 14px;
+  }
+  .surface-card-value {
+    font-size: 36px;
+  }
+}
+
+/* ---- Full-screen Mars surface scene ------------------------------------- */
+
+.surface-scene {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  overflow: hidden;
+  background: #070504;
+  color: var(--text);
+  animation: surfaceSceneIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes surfaceSceneIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.surface-scene canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+.surface-scene::before,
+.surface-scene::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.surface-scene::before {
+  top: 0;
+  height: 160px;
+  background: linear-gradient(to bottom, rgba(14, 8, 5, 0.42) 0%, rgba(14, 8, 5, 0.14) 46%, transparent 100%);
+}
+.surface-scene::after {
+  bottom: 0;
+  height: min(62vh, 520px);
+  background: linear-gradient(
+    to top,
+    rgba(10, 6, 4, 0.82) 0%,
+    rgba(10, 6, 4, 0.44) 34%,
+    rgba(10, 6, 4, 0.12) 66%,
+    transparent 100%
+  );
+}
+.surface-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.surface-hud-back {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  left: clamp(16px, 2.2vw, 28px);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 15px 0 8px;
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.surface-hud-back:hover {
+  background: rgba(26, 27, 31, 0.86);
+  color: #ffffff;
+}
+.surface-hud-back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.surface-hud-caption {
+  position: absolute;
+  left: clamp(20px, 3vw, 40px);
+  bottom: max(24px, env(safe-area-inset-bottom), 3.6vh);
+  max-width: min(700px, calc(100vw - 40px));
+  padding-right: 16px;
+  pointer-events: none;
+  text-shadow: 0 2px 22px rgba(8, 4, 2, 0.55);
+}
+.surface-hud-eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 248, 240, 0.78);
+}
+.surface-hud-title {
+  margin: 7px 0 2px;
+  font-size: clamp(40px, 5vw, 60px);
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  color: #ffffff;
+}
+.surface-hud-sub {
+  margin: 0 0 20px;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  color: rgba(255, 245, 236, 0.68);
+}
+.surface-hud-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 18px 42px;
+  margin-bottom: 16px;
+}
+.surface-hud-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.surface-hud-metric-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(255, 245, 236, 0.58);
+}
+.surface-hud-metric-value {
+  font-size: clamp(26px, 2.7vw, 34px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.surface-hud-metric-value--small {
+  font-size: clamp(17px, 1.6vw, 21px);
+  letter-spacing: -0.015em;
+  line-height: 1.45;
+}
+.surface-hud-metric-sub {
+  font-size: 11.5px;
+  color: rgba(255, 245, 236, 0.58);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.surface-hud-disclaimer {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: rgba(255, 245, 236, 0.46);
+}
+.surface-hud-error {
+  margin: 0 0 10px;
+  display: inline-block;
+  max-width: 100%;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(8, 6, 5, 0.56);
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(255, 244, 232, 0.88);
+  text-shadow: none;
+}
+
+/* Elegant no-WebGL fallback: a Mars-like horizon instead of a blank canvas. */
+.surface-no-webgl {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(90% 70% at 26% 44%, rgba(255, 223, 185, 0.34) 0%, rgba(255, 200, 150, 0.08) 30%, transparent 62%),
+    linear-gradient(to bottom, #8d6a5f 0%, #bd8e72 36%, #d9a782 60%, #6e4532 100%);
+}
+.surface-no-webgl-horizon {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: 0;
+  height: 46%;
+  background:
+    radial-gradient(80% 60% at 24% 0%, #a76644 0%, transparent 62%),
+    radial-gradient(70% 60% at 78% 6%, #875238 0%, transparent 58%),
+    linear-gradient(to bottom, #75442f 0%, #3b241b 100%);
+  clip-path: polygon(0 28%, 12% 18%, 25% 26%, 39% 12%, 54% 24%, 68% 16%, 82% 27%, 100% 15%, 100% 100%, 0 100%);
+  filter: blur(0.5px);
+}
+.surface-fallback-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  width: min(430px, calc(100vw - 40px));
+  padding: 24px;
+  border-radius: 22px;
+  pointer-events: auto;
+}
+.surface-fallback-card .eyebrow {
+  margin: 0 0 8px;
+}
+.surface-fallback-card h2 {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.surface-fallback-card p:last-child {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+.surface-scene.is-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(80% 70% at 50% 45%, #1b120e 0%, #080606 62%, #040404 100%);
+}
+
+@media (max-width: 940px) {
+  .surface-hud-caption {
+    left: 16px;
+    right: 16px;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    max-width: none;
+    padding-right: 0;
+  }
+  .surface-hud-title {
+    margin-top: 6px;
+    font-size: clamp(34px, 10vw, 44px);
+  }
+  .surface-hud-sub {
+    margin-bottom: 14px;
+    font-size: 12px;
+  }
+  .surface-hud-metrics {
+    gap: 12px 24px;
+    margin-bottom: 12px;
+  }
+  .surface-hud-metric-value {
+    font-size: 25px;
+  }
+  .surface-hud-metric-value--small {
+    font-size: 16px;
+  }
+  .surface-hud-back {
+    top: max(14px, env(safe-area-inset-top));
+    height: 44px;
+  }
+  .surface-scene::after {
+    height: 58vh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface-scene,
+  .view2d.surface-map,
+  .surface-map-sheet,
+  .surface-popover {
+    animation: none;
+  }
+  .surface-pin-dot,
+  .surface-pin-label {
+    transition: none;
+  }
+}

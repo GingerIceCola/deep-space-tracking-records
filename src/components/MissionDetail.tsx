@@ -5,13 +5,16 @@ import {
   formatAU,
   formatDate,
   formatKm,
+  formatLatLon,
   formatLightTime,
+  formatOdometer,
   formatSpeed,
   formatTime,
 } from '../lib/format';
 import type { FrameKind, PresetKind, ProbeSnapshot } from '../lib/scene';
 import type { Mission } from '../lib/schema';
-import { useAppStore } from '../store/useAppStore';
+import { surfaceAssetForMission, type SurfaceAssetKind } from '../lib/surfaceSites';
+import { useAppStore, type ViewMode } from '../store/useAppStore';
 
 interface Props {
   mission: Mission;
@@ -24,6 +27,7 @@ interface Props {
   expired: boolean;
   frame: FrameKind;
   preset: PresetKind;
+  viewMode: ViewMode;
   canInspectModel?: boolean;
   modelNeedsEarthMoon?: boolean;
   inspecting?: boolean;
@@ -31,8 +35,15 @@ interface Props {
   onShowInView: () => void;
   onInspectModel?: () => void;
   onSwitchEarthMoon?: () => void;
+  onEnterSurface?: () => void;
+  onShowSurfaceMap?: () => void;
   onOpenAbout: () => void;
 }
+
+const SURFACE_KIND_LABEL: Record<SurfaceAssetKind, string> = {
+  rover: '表面巡视',
+  lander: '表面就位',
+};
 
 function CloseIcon() {
   return (
@@ -78,6 +89,7 @@ export default function MissionDetail({
   expired,
   frame,
   preset,
+  viewMode,
   canInspectModel = false,
   modelNeedsEarthMoon = false,
   inspecting = false,
@@ -85,6 +97,8 @@ export default function MissionDetail({
   onShowInView,
   onInspectModel,
   onSwitchEarthMoon,
+  onEnterSurface,
+  onShowSurfaceMap,
   onOpenAbout,
 }: Props) {
   const selectMission = useAppStore((s) => s.selectMission);
@@ -128,7 +142,8 @@ export default function MissionDetail({
 
   const covText = coverage ? `${formatDate(coverage[0])} — ${formatDate(coverage[1])}` : '未知';
   const coverageCoversAll = coverage && coverage[1] >= time;
-  const statusLabel = mission.status === 'surface' ? '表面巡视' : '在役';
+  const surfaceRef = mission.status === 'surface' ? surfaceAssetForMission(mission.id) : null;
+  const statusLabel = surfaceRef ? SURFACE_KIND_LABEL[surfaceRef.asset.kind] : mission.status === 'surface' ? '表面巡视' : '在役';
 
   const stats = [
     {
@@ -245,23 +260,77 @@ export default function MissionDetail({
                 </div>
               )}
 
-              <section className="summary-metrics" aria-label="关键数据">
-                <div className="summary-hero">
-                  <span className="summary-label">{heroMetric.label}</span>
-                  <div className="summary-value-row">
-                    <span className="summary-value">{heroMetric.value}</span>
-                    {heroMetric.sub && <span className="summary-sub">{heroMetric.sub}</span>}
+              {surfaceRef ? (
+                <section className="detail-surface-card" aria-label="着陆点与里程">
+                  <div className="detail-surface-head">
+                    <span className="surface-card-kicker">着陆点</span>
+                    <span className="surface-card-site">{surfaceRef.site.nameZh}</span>
                   </div>
-                </div>
-                <div className="summary-row">
-                  {secondaryMetrics.map((s) => (
-                    <div className="summary-metric" key={s.label}>
-                      <span className="summary-label">{s.label}</span>
-                      <span className="summary-metric-value">{s.value}</span>
+                  {surfaceRef.asset.odometer ? (
+                    <div className="surface-card-odometer">
+                      <span className="surface-card-label">累计行驶</span>
+                      <div className="surface-card-value-row">
+                        <span className="surface-card-value">{formatOdometer(surfaceRef.asset.odometer.km)}</span>
+                        <span className="surface-card-asof">截至 {surfaceRef.asset.odometer.asOf}</span>
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </section>
+                  ) : (
+                    <p className="surface-card-lander">着陆器 · 就位探测，无行驶里程</p>
+                  )}
+                  <dl className="surface-card-facts">
+                    <div>
+                      <dt>坐标</dt>
+                      <dd>{formatLatLon(surfaceRef.site.latDeg, surfaceRef.site.lonDeg)}</dd>
+                    </div>
+                    <div>
+                      <dt>着陆日期</dt>
+                      <dd>{formatDate(Date.parse(`${surfaceRef.site.landingDate}T00:00:00Z`), 'UTC')}</dd>
+                    </div>
+                  </dl>
+                  {surfaceRef.asset.odometer && (
+                    <p className="surface-card-source">
+                      来源：{surfaceRef.asset.odometer.sourceLabel} · 累计行驶距离，不是直线位移
+                    </p>
+                  )}
+                </section>
+              ) : (
+                <section className="summary-metrics" aria-label="关键数据">
+                  <div className="summary-hero">
+                    <span className="summary-label">{heroMetric.label}</span>
+                    <div className="summary-value-row">
+                      <span className="summary-value">{heroMetric.value}</span>
+                      {heroMetric.sub && <span className="summary-sub">{heroMetric.sub}</span>}
+                    </div>
+                  </div>
+                  <div className="summary-row">
+                    {secondaryMetrics.map((s) => (
+                      <div className="summary-metric" key={s.label}>
+                        <span className="summary-label">{s.label}</span>
+                        <span className="summary-metric-value">{s.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {surfaceRef && (
+                <section className="summary-metrics is-surface-secondary" aria-label="轨道背景数据">
+                  <div className="summary-row">
+                    <div className="summary-metric">
+                      <span className="summary-label">距地球</span>
+                      <span className="summary-metric-value">
+                        {available && probe ? formatKm(probe.distEarthKm) : '—'}
+                      </span>
+                    </div>
+                    <div className="summary-metric">
+                      <span className="summary-label">速度</span>
+                      <span className="summary-metric-value">
+                        {available && probe ? formatSpeed(probe.speedKmS) : '—'}
+                      </span>
+                    </div>
+                  </div>
+                </section>
+              )}
 
               {!available ? (
                 <div className="summary-notice" role="note">
@@ -289,7 +358,30 @@ export default function MissionDetail({
               ) : null}
 
               <div className="summary-actions">
-                {(modelNeedsEarthMoon && onSwitchEarthMoon) || (canInspectModel && onInspectModel) ? (
+                {surfaceRef ? (
+                  <>
+                    {surfaceRef.asset.scene && onEnterSurface && (
+                      <button
+                        type="button"
+                        className="btn-primary detail-model-btn"
+                        onClick={onEnterSurface}
+                        title={`进入${mission.targetZh.startsWith('火星') ? '火星' : ''}地表场景`}
+                      >
+                        <InspectIcon />
+                        进入地表
+                      </button>
+                    )}
+                    {viewMode === '3d' && onShowSurfaceMap && (
+                      <button
+                        type="button"
+                        className="btn-secondary detail-surface-map-btn"
+                        onClick={onShowSurfaceMap}
+                      >
+                        切到 2D 地表图
+                      </button>
+                    )}
+                  </>
+                ) : (modelNeedsEarthMoon && onSwitchEarthMoon) || (canInspectModel && onInspectModel) ? (
                   <button
                     type="button"
                     className={`btn-primary detail-model-btn ${!modelNeedsEarthMoon && inspecting ? 'is-active' : ''}`}
@@ -369,6 +461,47 @@ export default function MissionDetail({
                 <p className="detail-summary">{mission.summary}</p>
                 {mission.dataNote && <p className="detail-datanote">{mission.dataNote}</p>}
               </section>
+
+              {surfaceRef && (
+                <section className="detail-section">
+                  <h3>着陆点</h3>
+                  <dl className="dossier-stats">
+                    <div>
+                      <dt>站点</dt>
+                      <dd>
+                        <span className="dossier-stat-value">{surfaceRef.site.nameZh}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>坐标</dt>
+                      <dd>
+                        <span className="dossier-stat-value">
+                          {formatLatLon(surfaceRef.site.latDeg, surfaceRef.site.lonDeg)}
+                        </span>
+                        <span className="dossier-stat-sub">
+                          {formatDate(Date.parse(`${surfaceRef.site.landingDate}T00:00:00Z`), 'UTC')} 着陆
+                        </span>
+                      </dd>
+                    </div>
+                    {surfaceRef.asset.odometer && (
+                      <div>
+                        <dt>累计行驶</dt>
+                        <dd>
+                          <span className="dossier-stat-value">
+                            {formatOdometer(surfaceRef.asset.odometer.km)}
+                          </span>
+                          <span className="dossier-stat-sub">截至 {surfaceRef.asset.odometer.asOf}</span>
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                  <p className="detail-datanote">
+                    {surfaceRef.asset.odometer
+                      ? `里程为累计行驶距离，不是与着陆点的直线位移。来源：${surfaceRef.asset.odometer.sourceLabel}。`
+                      : surfaceRef.site.coordinateNote}
+                  </p>
+                </section>
+              )}
 
               <section className="detail-section">
                 <h3>完整数据</h3>

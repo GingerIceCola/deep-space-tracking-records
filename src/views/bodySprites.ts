@@ -3,9 +3,14 @@ import { CLOUD_ALPHA_GAIN, CLOUD_LUMA_FLOOR } from '../lib/planetMaps';
 import { satelliteTextureCanvas } from '../lib/satelliteTextures';
 import { loadImage, textureVariant } from '../lib/textures';
 
-const SIZE = 256;
-const RADIUS = 110;
+const SIZE = 384;
+const RADIUS = 165;
 const CENTER = SIZE / 2;
+
+function parseHex(hex: string): [number, number, number] {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 
 interface TexData {
   data: Uint8ClampedArray;
@@ -121,12 +126,14 @@ function bakeAlbedo(visual: BodyVisual, tex: TexData, cloudTex: TexData | null):
           b = b * (1 - a) + 242 * a;
         }
 
-        if (isEarth) {
-          const rim = Math.pow(Math.max(0, 1 - nz), 2.2);
-          const a = Math.min(0.5, rim * 0.85);
-          r = r * (1 - a) + 112 * a;
-          g = g * (1 - a) + 150 * a;
-          b = b * (1 - a) + 186 * a;
+        const atmo = visual.atmosphere;
+        if (atmo) {
+          const [ar, ag, ab] = parseHex(atmo.color);
+          const rim = Math.pow(Math.max(0, 1 - nz), Math.max(1.8, atmo.power * 0.62));
+          const a = Math.min(0.58, rim * (0.32 + 0.5 * atmo.strength));
+          r = r * (1 - a) + ar * a;
+          g = g * (1 - a) + ag * a;
+          b = b * (1 - a) + ab * a;
         }
       }
 
@@ -145,17 +152,29 @@ function bakeAlbedo(visual: BodyVisual, tex: TexData, cloudTex: TexData | null):
 const albedoCache = new Map<string, HTMLCanvasElement>();
 const albedoPending = new Map<string, Promise<HTMLCanvasElement | null>>();
 
-function spriteKey(id: string, compact: boolean): string {
-  return `${id}:${compact ? '1k' : '2k'}`;
+function spriteKey(id: string, compact: boolean, procedural: boolean): string {
+  return `${id}:${compact ? '1k' : '2k'}:${procedural ? 'proc' : 'src'}`;
 }
 
-export function getCachedBodySprite(id: string, compact = false): HTMLCanvasElement | null {
-  return albedoCache.get(spriteKey(id, compact)) ?? null;
+export function getCachedBodySprite(
+  id: string,
+  compact = false,
+  procedural = false,
+): HTMLCanvasElement | null {
+  return albedoCache.get(spriteKey(id, compact, procedural)) ?? null;
 }
 
-/** Bakes (once) an upright albedo sphere sprite for a body. */
-export function ensureBodySprite(id: string, compact = false): Promise<HTMLCanvasElement | null> {
-  const key = spriteKey(id, compact);
+/**
+ * Bakes (once) an upright albedo sphere sprite for a body. `procedural` forces
+ * the offline procedural canvas (used for moons in the 2D overview so they do
+ * not pull bundled 2k maps before the user opens their system view).
+ */
+export function ensureBodySprite(
+  id: string,
+  compact = false,
+  procedural = false,
+): Promise<HTMLCanvasElement | null> {
+  const key = spriteKey(id, compact, procedural);
   const cached = albedoCache.get(key);
   if (cached) return Promise.resolve(cached);
   const inFlight = albedoPending.get(key);
@@ -164,7 +183,7 @@ export function ensureBodySprite(id: string, compact = false): Promise<HTMLCanva
   if (!visual) return Promise.resolve(null);
   const p = (async () => {
     try {
-      if (!visual.texture) {
+      if (procedural || !visual.texture) {
         const generated = satelliteTextureCanvas(id);
         if (!generated) return null;
         const sprite = bakeAlbedo(visual, textureDataFromCanvas(generated), null);

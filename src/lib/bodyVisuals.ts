@@ -30,10 +30,32 @@ export interface AtmosphereVisual {
   power: number;
 }
 
+/** Procedural surface recipe for moons rendered without a bundled texture file. */
+export type MoonRecipe =
+  | 'lunar'
+  | 'volcanic'
+  | 'ice-cracked'
+  | 'grooved'
+  | 'cratered-dark'
+  | 'icy-mimas'
+  | 'icy-rays'
+  | 'icy-cratered'
+  | 'icy-wispy'
+  | 'haze'
+  | 'two-tone'
+  | 'tectonic'
+  | 'icy-mottled'
+  | 'mottled'
+  | 'dark'
+  | 'cantaloupe'
+  | 'dark-irregular';
+
 export interface BodyVisual {
   id: string;
   texture: string;
   clouds?: string;
+  /** Night-side emissive map (Earth city lights). */
+  nightMap?: string;
   /** muted fallback colour, used only when the local texture cannot load */
   fallback: string;
   /** physical mean radius in km — the single source of truth for display size */
@@ -50,6 +72,12 @@ export interface BodyVisual {
   roughness?: number;
   /** Sun-lit limb scattering; omit for airless bodies. */
   atmosphere?: AtmosphereVisual;
+  /** Procedural surface recipe used when no bundled texture is available. */
+  recipe?: MoonRecipe;
+  /** Relative ellipsoid axes (x, y, z) applied to the rendered sphere. */
+  shape?: [number, number, number];
+  /** Derive a roughness map from albedo luminance: [darkest, brightest] values. */
+  albedoRoughness?: [number, number];
 }
 
 const T = '/textures/';
@@ -74,6 +102,7 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
     lonOffsetDeg: 20,
     relief: 0.95,
     roughness: 0.96,
+    albedoRoughness: [0.98, 0.82],
   },
   venus: {
     id: 'venus',
@@ -97,6 +126,7 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
     id: 'earth',
     texture: `${T}2k_earth_daymap.jpg`,
     clouds: `${T}2k_earth_clouds.jpg`,
+    nightMap: `${T}2k_earth_nightmap.jpg`,
     fallback: '#7088a0',
     radiusKm: 6371,
     obliquityDeg: 23.44,
@@ -122,6 +152,8 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
     lonOffsetDeg: 0,
     relief: 1.0,
     roughness: 0.97,
+    albedoRoughness: [0.98, 0.85],
+    recipe: 'lunar',
   },
   mars: {
     id: 'mars',
@@ -133,6 +165,7 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
     lonOffsetDeg: 70,
     relief: 0.8,
     roughness: 0.92,
+    albedoRoughness: [0.96, 0.78],
     atmosphere: {
       color: '#dd9a6d',
       warm: '#ffc38a',
@@ -229,6 +262,7 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
     lonOffsetDeg: 0,
     relief: 0.65,
     roughness: 0.9,
+    albedoRoughness: [0.95, 0.8],
     atmosphere: {
       color: '#9db6dc',
       warm: '#c6d8f2',
@@ -239,19 +273,65 @@ export const BODY_VISUALS: Record<string, BodyVisual> = {
   },
 };
 
-// Major satellites have no texture files; their shaded fallback colour is
-// rendered directly (and they stay small except when zoomed in on a planet).
+// Per-moon material configs: real NASA/USGS/sourced maps where available,
+// otherwise a tailored procedural recipe (see satelliteTextures.ts). Every
+// satellite keeps a `recipe` so the procedural fallback always renders a
+// geologically appropriate surface.
+interface SatelliteVisualConfig {
+  texture?: string;
+  relief?: number;
+  roughness?: number;
+  recipe: MoonRecipe;
+  shape?: [number, number, number];
+  atmosphere?: AtmosphereVisual;
+  albedoRoughness?: [number, number];
+}
+
+const SATELLITE_VISUALS: Record<string, SatelliteVisualConfig> = {
+  phobos: { texture: `${T}2k_phobos.jpg`, recipe: 'dark-irregular', relief: 0.75, roughness: 0.97, albedoRoughness: [0.95, 0.75], shape: [1.18, 1.0, 0.82] },
+  deimos: { texture: `${T}2k_deimos.jpg`, recipe: 'dark-irregular', relief: 0.7, roughness: 0.96, albedoRoughness: [0.95, 0.78], shape: [1.16, 1.0, 0.86] },
+  io: { recipe: 'volcanic', relief: 0.45, roughness: 0.9 },
+  europa: { texture: `${T}2k_europa.jpg`, recipe: 'ice-cracked', relief: 0.35, roughness: 0.55, albedoRoughness: [0.62, 0.28] },
+  ganymede: { texture: `${T}2k_ganymede.jpg`, recipe: 'grooved', relief: 0.7, roughness: 0.88, albedoRoughness: [0.9, 0.62] },
+  callisto: { texture: `${T}2k_callisto.jpg`, recipe: 'cratered-dark', relief: 0.8, roughness: 0.93, albedoRoughness: [0.93, 0.72] },
+  mimas: { recipe: 'icy-mimas', relief: 0.85, roughness: 0.82, albedoRoughness: [0.78, 0.5] },
+  enceladus: { texture: `${T}2k_enceladus.jpg`, recipe: 'icy-rays', relief: 0.5, roughness: 0.45, albedoRoughness: [0.55, 0.25] },
+  tethys: { texture: `${T}2k_tethys.jpg`, recipe: 'icy-cratered', relief: 0.75, roughness: 0.78, albedoRoughness: [0.8, 0.5] },
+  dione: { texture: `${T}2k_dione.jpg`, recipe: 'icy-wispy', relief: 0.55, roughness: 0.8, albedoRoughness: [0.82, 0.55] },
+  rhea: { texture: `${T}2k_rhea.jpg`, recipe: 'icy-cratered', relief: 0.7, roughness: 0.85, albedoRoughness: [0.85, 0.58] },
+  titan: {
+    recipe: 'haze',
+    relief: 0,
+    roughness: 0.92,
+    atmosphere: { color: '#e0a052', warm: '#ffc27a', strength: 0.85, scale: 1.055, power: 2.6 },
+  },
+  iapetus: { recipe: 'two-tone', relief: 0.7, roughness: 0.9, shape: [1.0, 0.91, 1.0] },
+  miranda: { recipe: 'tectonic', relief: 0.75, roughness: 0.88 },
+  ariel: { recipe: 'icy-rays', relief: 0.6, roughness: 0.78, albedoRoughness: [0.78, 0.48] },
+  umbriel: { recipe: 'dark', relief: 0.6, roughness: 0.9 },
+  titania: { recipe: 'icy-mottled', relief: 0.7, roughness: 0.87 },
+  oberon: { recipe: 'mottled', relief: 0.7, roughness: 0.9 },
+  triton: { recipe: 'cantaloupe', relief: 0.55, roughness: 0.7, albedoRoughness: [0.72, 0.42] },
+  proteus: { recipe: 'dark-irregular', relief: 0.65, roughness: 0.95, shape: [1.04, 0.98, 0.94] },
+};
+
 for (const sat of SATELLITES) {
   if (BODY_VISUALS[sat.id]) continue;
+  const cfg = SATELLITE_VISUALS[sat.id];
   BODY_VISUALS[sat.id] = {
     id: sat.id,
-    texture: '',
+    texture: cfg?.texture ?? '',
     fallback: sat.color,
     radiusKm: sat.radiusKm,
     obliquityDeg: 0,
     rotationHours: sat.periodDays * 24,
     lonOffsetDeg: 0,
-    roughness: 0.95,
+    roughness: cfg?.roughness ?? 0.95,
+    ...(cfg?.recipe ? { recipe: cfg.recipe } : {}),
+    ...(cfg?.relief !== undefined ? { relief: cfg.relief } : {}),
+    ...(cfg?.albedoRoughness ? { albedoRoughness: cfg.albedoRoughness } : {}),
+    ...(cfg?.shape ? { shape: cfg.shape } : {}),
+    ...(cfg?.atmosphere ? { atmosphere: cfg.atmosphere } : {}),
   };
 }
 
@@ -301,6 +381,6 @@ export function earthMoonBodyDiscPx(id: string): number {
 }
 
 export const TEXTURE_CREDIT = {
-  label: '行星纹理 Solar System Scope (CC BY 4.0) · 冥王星 NASA/New Horizons',
-  url: 'https://www.solarsystemscope.com/textures/',
+  label: '行星/卫星纹理 Solar System Scope (CC BY 4.0)、NASA/JPL/USGS、Askaniy Anpilogov (CC BY-SA 3.0) 等 · 详见纹理署名',
+  url: '/textures/CREDITS.md',
 } as const;

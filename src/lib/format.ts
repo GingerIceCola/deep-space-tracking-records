@@ -109,6 +109,19 @@ export function formatCoord(v: number, digits = 2): string {
   return v.toFixed(digits);
 }
 
+/** Compact geographic coordinate: "4.59°S · 137.44°E". Longitude is east-positive. */
+export function formatLatLon(latDeg: number, lonDeg: number, digits = 2): string {
+  const lat = `${Math.abs(latDeg).toFixed(digits)}°${latDeg < 0 ? 'S' : 'N'}`;
+  const lon = `${Math.abs(lonDeg).toFixed(digits)}°${lonDeg < 0 ? 'W' : 'E'}`;
+  return `${lat} · ${lon}`;
+}
+
+/** Cumulative rover odometer in kilometres (the curated data unit). */
+export function formatOdometer(km: number): string {
+  if (!Number.isFinite(km)) return '—';
+  return `${nf2.format(km)} km`;
+}
+
 export function formatRelativeAge(updatedAt: string, nowMs = Date.now()): string {
   const t = Date.parse(updatedAt);
   if (!Number.isFinite(t)) return '更新时间未知';

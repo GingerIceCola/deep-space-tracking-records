@@ -9,7 +9,7 @@ import { probeGlyphKind } from '../lib/catalogMeta';
 import {
   PROBE_LAYER,
   probeAimDirection,
-  probeModelFor,
+  probeModelForOrbit,
   probeModelSupportsFrame,
   probeModelWorldBounds,
   probeShowcaseViewDir,
@@ -36,8 +36,13 @@ import {
   satelliteRadiusFactor,
 } from '../lib/satellites';
 import { buildPlanetSystemLayout, moonFocusFor } from '../lib/systemView';
+import {
+  buildPlanetSystemProbes,
+  type PlanetSystemProbe,
+  type PlanetSystemProbeLayout,
+} from '../lib/systemProbes';
 import { clusterScreenPoints, placeClusterBadges } from '../lib/cluster';
-import type { Manifest, Mission, Snapshot, Track } from '../lib/schema';
+import type { LocalTrack, Manifest, Mission, Snapshot, Track } from '../lib/schema';
 import { publishSunLight, sunLightFromViewport } from '../lib/sunLight';
 import { useAppStore } from '../store/useAppStore';
 import ProbeGlyph from './ProbeGlyph';
@@ -68,6 +73,7 @@ interface Props {
   showAllTracks: boolean;
   showLabels: boolean;
   tracks: TrackMaps;
+  localTracks: Record<string, LocalTrack | undefined>;
   onSelect: (id: string | null) => void;
   onHover: (id: string | null) => void;
   onEnterEarthMoon: () => void;
@@ -76,6 +82,71 @@ interface Props {
 /** ecliptic (x, y, z) → three.js (x, z, y) with Y up. */
 function toThree(p: Vec3): [number, number, number] {
   return [p[0], p[2], p[1]];
+}
+
+/** Recent planet-centric arcs for probes inside a non-Earth planet system. */
+function SystemProbeArcs({
+  probes,
+  selectedId,
+  hoverId,
+  matchIds,
+  fitRadius,
+}: {
+  probes: PlanetSystemProbe[];
+  selectedId: string | null;
+  hoverId: string | null;
+  matchIds: Set<string>;
+  fitRadius: number;
+}) {
+  const dash = Math.max(fitRadius * 0.01, 0.025);
+  const gap = Math.max(fitRadius * 0.014, 0.035);
+  return (
+    <>
+      {probes.map((item) => {
+        const id = item.id;
+        const isSel = id === selectedId;
+        const isHover = id === hoverId;
+        const isMatch = matchIds.has(id) || isSel || isHover;
+        if (!isMatch) return null;
+        const approx = item.state.approx;
+        const baseColor = isSel ? '#4ca6ff' : isHover ? '#e4e6eb' : approx ? '#7f8a99' : '#9aa0aa';
+        const baseWidth = isSel ? 1.8 : isHover ? 1.35 : 1;
+        // Unselected probes show only a short recent wake; the selected / hovered
+        // probe reveals its full snapshot-window arc. Dense multi-orbit trackers
+        // (MRO, TGO) would otherwise turn into overlapping bundles.
+        const past = isSel || isHover ? item.past3 : item.past3.slice(-8);
+        const future = isSel || isHover ? item.future3 : [];
+        return (
+          <group key={`sys-arc-${id}`}>
+            {past.length > 1 && (
+              <Line
+                points={past}
+                color={baseColor}
+                lineWidth={baseWidth}
+                transparent
+                opacity={isSel ? (approx ? 0.86 : 0.92) : isHover ? 0.55 : approx ? 0.22 : 0.24}
+                dashed={approx}
+                dashSize={dash}
+                gapSize={gap}
+              />
+            )}
+            {future.length > 1 && (
+              <Line
+                points={future}
+                color={isSel ? '#4ca6ff' : baseColor}
+                lineWidth={isSel ? 1.45 : 1}
+                transparent
+                opacity={isSel ? (approx ? 0.7 : 0.72) : isHover ? 0.36 : 0.16}
+                dashed
+                dashSize={dash}
+                gapSize={gap}
+              />
+            )}
+          </group>
+        );
+      })}
+    </>
+  );
 }
 
 function mulberry32(seed: number): () => number {
@@ -638,7 +709,7 @@ function CameraRig({
 }
 
 interface SceneContentProps
-  extends Omit<Props, 'frame' | 'preset' | 'scaleMode' | 'sizeMode' | 'showLabels'> {
+  extends Omit<Props, 'frame' | 'preset' | 'scaleMode' | 'sizeMode' | 'showLabels' | 'localTracks'> {
   view: FrameView;
   fitRadius: number;
   selectedId: string | null;
@@ -661,6 +732,8 @@ interface SceneContentProps
   onModelReady: (missionId: string | null) => void;
   /** Software WebGL fallback: lighter shading/materials and lower render resolution. */
   softwareGL: boolean;
+  /** Planet-centric probes for the open non-Earth system (null outside). */
+  systemProbeLayout: PlanetSystemProbeLayout | null;
 }
 
 function SceneContent(props: SceneContentProps) {
@@ -690,6 +763,7 @@ function SceneContent(props: SceneContentProps) {
     zoomRatioRef,
     onModelReady,
     softwareGL,
+    systemProbeLayout,
   } = props;
   const atEarthMoon = frame === 'earthMoon';
   const isolated = inspectId !== null;
@@ -700,14 +774,27 @@ function SceneContent(props: SceneContentProps) {
   const focusSystem = !focusMoon && systemId ? buildPlanetSystemLayout(systemId, time, sizeMode) : null;
   const focusActive = Boolean(focusMoon || focusSystem);
   const focusKey = focusMoon ? `moon:${moonId}` : focusSystem ? `system:${systemId}` : 'map';
-  const sceneFitRadius = focusMoon ? focusMoon.fitRadius : focusSystem ? focusSystem.fitRadius : fitRadius;
+  const sceneFitRadius = focusMoon
+    ? focusMoon.fitRadius
+    : focusSystem
+      ? Math.max(focusSystem.fitRadius, systemProbeLayout?.fitRadius ?? 2.4)
+      : fitRadius;
   const texIds = useMemo(() => {
     if (isolated) return ['earth'];
-    if (focusMoon) return BODY_VISUALS[focusMoon.def.id]?.texture ? [focusMoon.def.id] : [];
-    if (focusSystem) return [focusSystem.planetId];
+    if (focusMoon) return [focusMoon.def.id];
+    if (focusSystem) {
+      return [
+        focusSystem.planetId,
+        ...(SATELLITES_BY_PARENT[focusSystem.planetId] ?? []).map((s) => s.id),
+      ];
+    }
     return textureIdsForFrame(frame, preset, isolated);
   }, [frame, preset, isolated, focusMoon?.def.id, focusSystem?.planetId]);
-  const { textures, details, ready: texturesReady } = useSolarTextures(texIds, !softwareGL);
+  const { textures, details, ready: texturesReady } = useSolarTextures(
+    texIds,
+    !softwareGL,
+    focusActive ? 1024 : 512,
+  );
 
   const orbitLines = useMemo(
     () =>
@@ -822,43 +909,83 @@ function SceneContent(props: SceneContentProps) {
 
   const sunDirArr: [number, number, number] = [sunDirThree.x, sunDirThree.y, sunDirThree.z];
 
-  const inspectSpec = inspectId ? probeModelFor(inspectId) : null;
+  const inspectSpec = inspectId ? probeModelForOrbit(inspectId) : null;
   const inspectItem = inspectId ? view.probes.find((p) => p.state.mission.id === inspectId) : undefined;
   const selectedProbeItem = selectedId
     ? view.probes.find((p) => p.state.mission.id === selectedId) ?? null
     : null;
+  const focusSystemPlanetPos = focusSystem ? focusParentPos : null;
   let inspect: InspectTarget | null = null;
   let inspectSun: BackdropBody = { direction: [0, 0.4, 1], angularRadius: 0.00465 };
   let inspectEarth: BackdropBody = { direction: [1, 0, 0], angularRadius: 0 };
+  let inspectAim: [number, number, number] | undefined;
+  // In a planet-system view the planet is at the origin, so a probe close-up is
+  // positioned at [0,0,0] and lit by the planet→Sun direction.
+  const modelFitRadius = focusSystem ? sceneFitRadius : fitRadius;
+  let earthDirForSystem: [number, number, number] = [0, 1, 0];
+  if (focusSystem && focusSystemPlanetPos) {
+    const delta = toThree(sub(view.earthHelio, focusSystemPlanetPos));
+    const l = Math.hypot(delta[0], delta[1], delta[2]) || 1;
+    earthDirForSystem = [delta[0] / l, delta[1] / l, delta[2] / l];
+  }
   if (inspectId && inspectSpec && inspectItem) {
-    const position = toThree(inspectItem.display);
-    const aimDir = probeAimDirection(inspectSpec.aim, position, toThree(view.earthDisplay), sunDirArr, frame);
+    const position: [number, number, number] = focusSystem ? [0, 0, 0] : toThree(inspectItem.display);
+    const aimDir =
+      focusSystem && focusSystemPlanetPos
+        ? probeAimDirection(
+            inspectSpec.aim,
+            position,
+            [earthDirForSystem[0] * 5, earthDirForSystem[1] * 5, earthDirForSystem[2] * 5],
+            focusSunDir,
+            'earthMoon',
+          )
+        : probeAimDirection(inspectSpec.aim, position, toThree(view.earthDisplay), sunDirArr, frame);
+    inspectAim = aimDir;
     inspect = {
       id: inspectId,
       position,
-      radius: probeModelWorldBounds(fitRadius, inspectSpec, 'selected') * inspectSpec.closeup,
+      radius: probeModelWorldBounds(modelFitRadius, inspectSpec, 'selected') * inspectSpec.closeup,
       offsetDir: probeShowcaseViewDir(inspectSpec, aimDir),
     };
-    // Use the probe's real heliocentric state rather than the display-space
-    // position (which is compressed in the default distance mode).
-    const probeAU = inspectItem.state.pos;
-    const earthVecAU = sub(view.earthHelio, probeAU);
-    const sunVecAU = scale(probeAU, -1);
-    const earthAU = len(earthVecAU);
-    const sunAU = len(sunVecAU);
-    if (earthAU > 1e-12) {
-      const e3 = toThree(earthVecAU);
-      inspectEarth = {
-        direction: [e3[0] / earthAU, e3[1] / earthAU, e3[2] / earthAU],
-        angularRadius: Math.asin(Math.min(1, BODY_VISUALS.earth.radiusKm / (earthAU * AU_KM))),
-      };
-    }
-    if (sunAU > 1e-12) {
-      const s3 = toThree(sunVecAU);
-      inspectSun = {
-        direction: [s3[0] / sunAU, s3[1] / sunAU, s3[2] / sunAU],
-        angularRadius: Math.asin(Math.min(1, BODY_VISUALS.sun.radiusKm / (sunAU * AU_KM))),
-      };
+    if (focusSystem && focusSystemPlanetPos) {
+      const planetAU = len(focusSystemPlanetPos);
+      const earthAU = len(sub(view.earthHelio, focusSystemPlanetPos));
+      if (planetAU > 1e-12) {
+        inspectSun = {
+          direction: focusSunDir,
+          angularRadius: Math.asin(Math.min(1, BODY_VISUALS.sun.radiusKm / (planetAU * AU_KM))),
+        };
+      }
+      if (earthAU > 1e-12) {
+        inspectEarth = {
+          direction: earthDirForSystem,
+          angularRadius: Math.asin(
+            Math.min(1, BODY_VISUALS.earth.radiusKm / (earthAU * AU_KM)),
+          ),
+        };
+      }
+    } else {
+      // Use the probe's real heliocentric state rather than the display-space
+      // position (which is compressed in the default distance mode).
+      const probeAU = inspectItem.state.pos;
+      const earthVecAU = sub(view.earthHelio, probeAU);
+      const sunVecAU = scale(probeAU, -1);
+      const earthAU = len(earthVecAU);
+      const sunAU = len(sunVecAU);
+      if (earthAU > 1e-12) {
+        const e3 = toThree(earthVecAU);
+        inspectEarth = {
+          direction: [e3[0] / earthAU, e3[1] / earthAU, e3[2] / earthAU],
+          angularRadius: Math.asin(Math.min(1, BODY_VISUALS.earth.radiusKm / (earthAU * AU_KM))),
+        };
+      }
+      if (sunAU > 1e-12) {
+        const s3 = toThree(sunVecAU);
+        inspectSun = {
+          direction: [s3[0] / sunAU, s3[1] / sunAU, s3[2] / sunAU],
+          angularRadius: Math.asin(Math.min(1, BODY_VISUALS.sun.radiusKm / (sunAU * AU_KM))),
+        };
+      }
     }
   }
 
@@ -933,6 +1060,16 @@ function SceneContent(props: SceneContentProps) {
         />
       )}
 
+      {!isolated && focusSystem && systemProbeLayout && (
+        <SystemProbeArcs
+          probes={systemProbeLayout.probes}
+          selectedId={selectedId}
+          hoverId={hoverId}
+          matchIds={matchIds}
+          fitRadius={sceneFitRadius}
+        />
+      )}
+
       {!isolated &&
         (focusActive ? (
           texturesReady &&
@@ -942,6 +1079,7 @@ function SceneContent(props: SceneContentProps) {
               def={focusMoon.def}
               timeMs={time}
               textures={textures}
+              details={details}
               sunDir={focusSunDir}
               lite={softwareGL}
             />
@@ -987,14 +1125,20 @@ function SceneContent(props: SceneContentProps) {
         ))}
 
       <ProbeModels
-        item={selectedProbeItem}
-        fitRadius={fitRadius}
+        item={
+          focusSystem && selectedProbeItem
+            ? { state: selectedProbeItem.state, display: [0, 0, 0] as Vec3 }
+            : selectedProbeItem
+        }
+        fitRadius={modelFitRadius}
         frame={frame}
-        earthPosition={toThree(view.earthDisplay)}
-        sunDirection={sunDirArr}
+        earthPosition={focusSystem ? [earthDirForSystem[0] * 5, earthDirForSystem[1] * 5, earthDirForSystem[2] * 5] : toThree(view.earthDisplay)}
+        sunDirection={focusSystem ? focusSunDir : sunDirArr}
         isolated={isolated}
         lite={softwareGL}
         onReady={onModelReady}
+        aimOverride={focusSystem ? inspectAim : undefined}
+        systemFocus={Boolean(focusSystem)}
       />
 
       {!isolated &&
@@ -1535,16 +1679,37 @@ interface SystemOverlayProps {
   systemId: string;
   timeMs: number;
   sizeMode: SizeMode;
+  probeLayout: PlanetSystemProbeLayout | null;
+  selectedId: string | null;
+  hoverId: string | null;
+  matchIds: Set<string>;
+  showLabels: boolean;
+  onSelect: (id: string | null) => void;
+  onHover: (id: string | null) => void;
 }
 
-/** Labels + body-click targets for moons inside a planet-system view. */
-function SystemOverlay({ cameraRef, systemId, timeMs, sizeMode }: SystemOverlayProps) {
+/** Moon labels + planet-centric probe markers for a planet-system view. */
+function SystemOverlay({
+  cameraRef,
+  systemId,
+  timeMs,
+  sizeMode,
+  probeLayout,
+  selectedId,
+  hoverId,
+  matchIds,
+  showLabels,
+  onSelect,
+  onHover,
+}: SystemOverlayProps) {
   const layerRef = useRef<HTMLDivElement>(null);
   const nodesRef = useRef(new Map<string, HTMLDivElement>());
   const hitsRef = useRef<Array<{ id: string; x: number; y: number; r: number; on: boolean }>>([]);
   const layout = buildPlanetSystemLayout(systemId, timeMs, sizeMode);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+  const probesRef = useRef<PlanetSystemProbe[]>([]);
+  probesRef.current = probeLayout?.probes ?? [];
 
   useEffect(() => {
     let raf = 0;
@@ -1562,7 +1727,7 @@ function SystemOverlay({ cameraRef, systemId, timeMs, sizeMode }: SystemOverlayP
       const focal = H / (2 * Math.tan((fov * Math.PI) / 360));
       const hits: Array<{ id: string; x: number; y: number; r: number; on: boolean }> = [];
       for (const moon of lay.moons) {
-        const el = nodesRef.current.get(moon.def.id);
+        const el = nodesRef.current.get(`moon:${moon.def.id}`);
         if (!el) continue;
         const p: [number, number, number] = [
           moon.direction3[0] * moon.orbitRadius,
@@ -1583,6 +1748,20 @@ function SystemOverlay({ cameraRef, systemId, timeMs, sizeMode }: SystemOverlayP
           el.style.visibility = 'hidden';
         }
         hits.push({ id: moon.def.id, x, y, r: px, on: visible });
+      }
+      for (const probe of probesRef.current) {
+        const el = nodesRef.current.get(`probe:${probe.id}`);
+        if (!el) continue;
+        v.set(probe.pos3[0], probe.pos3[1], probe.pos3[2]).project(cam);
+        const x = (v.x * 0.5 + 0.5) * W;
+        const y = (-v.y * 0.5 + 0.5) * H;
+        const visible = v.z > -1 && v.z < 1 && x > -90 && x < W + 90 && y > -60 && y < H + 60;
+        if (visible) {
+          el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          el.style.visibility = 'visible';
+        } else {
+          el.style.visibility = 'hidden';
+        }
       }
       hitsRef.current = hits;
     };
@@ -1632,23 +1811,91 @@ function SystemOverlay({ cameraRef, systemId, timeMs, sizeMode }: SystemOverlayP
   }, []);
 
   if (!layout) return null;
+  const probes = probeLayout?.probes ?? [];
   return (
     <div ref={layerRef} className="marker-layer system-overlay" aria-label="行星系标记">
-      {layout.moons.map((moon) => (
-        <div
-          key={moon.def.id}
-          ref={(el) => {
-            if (el) nodesRef.current.set(moon.def.id, el);
-            else nodesRef.current.delete(moon.def.id);
-          }}
-          className="mk-anchor"
-          data-moon-id={moon.def.id}
-        >
-          <div className="m3-body-wrap planet">
-            <span className="m3-label">{moon.def.nameZh}</span>
+      {layout.moons.map((moon) => {
+        const key = `moon:${moon.def.id}`;
+        return (
+          <div
+            key={key}
+            ref={(el) => {
+              if (el) nodesRef.current.set(key, el);
+              else nodesRef.current.delete(key);
+            }}
+            className="mk-anchor"
+            data-moon-id={moon.def.id}
+          >
+            <div className="m3-body-wrap planet">
+              <span className="m3-label">{moon.def.nameZh}</span>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
+      {probes.map((item) => {
+        const p = item.state;
+        const m = p.mission;
+        const id = item.id;
+        const key = `probe:${id}`;
+        const isSel = id === selectedId;
+        const isHover = id === hoverId;
+        const dim = !matchIds.has(id) && !isSel && !isHover;
+        const approx = p.approx;
+        const cls = `m3-probe system-probe ${isSel ? 'is-sel' : ''} ${isHover ? 'is-hover' : ''} ${dim ? 'is-dim' : ''} ${approx ? 'is-approx' : ''}`;
+        const labelText = `${approx ? '≈ ' : ''}${m.labelZh ?? m.nameZh}`;
+        return (
+          <div
+            key={key}
+            ref={(el) => {
+              if (el) nodesRef.current.set(key, el);
+              else nodesRef.current.delete(key);
+            }}
+            className="mk-anchor"
+            data-probe-id={id}
+          >
+            <button
+              type="button"
+              className={cls}
+              aria-label={`${m.nameZh}${isSel ? '，已选中' : '，查看详情'}`}
+              title={m.labelZh ?? m.nameZh}
+              onClick={(e) => {
+                e.stopPropagation();
+                // A moon's small disc can sit under a probe glyph; clicking the
+                // moon itself still zooms into the satellite.
+                const layer = layerRef.current;
+                if (layer) {
+                  const rect = layer.getBoundingClientRect();
+                  const x = e.clientX - rect.left;
+                  const y = e.clientY - rect.top;
+                  const onMoon = hitsRef.current.find(
+                    (h) => h.on && Math.hypot(h.x - x, h.y - y) <= Math.max(h.r + 8, 16),
+                  );
+                  if (onMoon) {
+                    useAppStore.getState().enterMoon(onMoon.id);
+                    return;
+                  }
+                }
+                onSelect(id);
+              }}
+              onPointerEnter={() => onHover(id)}
+              onPointerLeave={() => {
+                if (useAppStore.getState().hoverId === id) onHover(null);
+              }}
+            >
+              <span className="m3-halo" aria-hidden="true" />
+              <ProbeGlyph kind={probeGlyphKind(m)} size={isSel ? 17 : 14} className="m3-glyph" approx={approx} />
+              <span
+                className="m3-label"
+                style={{
+                  display: showLabels && probes.length <= 3 || isSel || isHover ? undefined : 'none',
+                }}
+              >
+                {labelText}
+              </span>
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1669,6 +1916,7 @@ export default function Solar3D(props: Props) {
     showAllTracks,
     showLabels,
     tracks,
+    localTracks,
     onSelect,
     onHover,
     onEnterEarthMoon,
@@ -1682,6 +1930,13 @@ export default function Solar3D(props: Props) {
   const listOpen = useAppStore((s) => s.listOpen);
   const systemId = useAppStore((s) => s.systemId);
   const moonId = useAppStore((s) => s.moonId);
+  const systemProbeLayout = useMemo(
+    () =>
+      systemId && !moonId
+        ? buildPlanetSystemProbes(systemId, state, snapshot, time, sizeMode, localTracks)
+        : null,
+    [systemId, moonId, state, snapshot, time, sizeMode, localTracks],
+  );
   const focusActive = Boolean(systemId || moonId);
   const [webgl] = useState(() => webglSupported());
   const [softwareGL] = useState(() => detectSoftwareRenderer());
@@ -1702,7 +1957,7 @@ export default function Solar3D(props: Props) {
 
   const followTarget = followSelected && selectedId ? view.probeDisplayById[selectedId] ?? null : null;
   const selectedProbe = selectedId ? view.probes.find((item) => item.state.mission.id === selectedId) : undefined;
-  const selectedModel = selectedId ? probeModelFor(selectedId) : null;
+  const selectedModel = selectedId ? probeModelForOrbit(selectedId) : null;
   const selectedModelInFrame = selectedModel ? probeModelSupportsFrame(selectedModel, frame) : false;
   const selectedInView = Boolean(
     selectedProbe &&
@@ -1897,6 +2152,7 @@ export default function Solar3D(props: Props) {
           onHover={onHover}
           onEnterEarthMoon={onEnterEarthMoon}
           softwareGL={softwareGL}
+          systemProbeLayout={systemProbeLayout}
         />
       </Canvas>
 
@@ -1920,7 +2176,19 @@ export default function Solar3D(props: Props) {
         />
       )}
       {systemId && !moonId && inspectId === null && (
-        <SystemOverlay cameraRef={cameraRef} systemId={systemId} timeMs={time} sizeMode={sizeMode} />
+        <SystemOverlay
+          cameraRef={cameraRef}
+          systemId={systemId}
+          timeMs={time}
+          sizeMode={sizeMode}
+          probeLayout={systemProbeLayout}
+          selectedId={selectedId}
+          hoverId={hoverId}
+          matchIds={matchIds}
+          showLabels={showLabels}
+          onSelect={onSelect}
+          onHover={onHover}
+        />
       )}
 
       {inspectId && inspectMission && (

@@ -7,6 +7,8 @@ import {
   OCEAN_ROUGHNESS,
   blurHeight,
   cloudAlphaRgba,
+  lumaRoughnessRgba,
+  normalRgbaFromHeight,
   normalRgbaFromLuma,
   oceanRoughnessRgba,
 } from '../../src/lib/planetMaps';
@@ -124,5 +126,35 @@ describe('planet detail map derivation', () => {
       2,
     );
     expect(out[12 + 3]).toBe(255);
+  });
+
+  it('maps luminance to roughness between the dark and bright limits', () => {
+    const luma = new Float32Array([0, 0.5, 1]);
+    const out = lumaRoughnessRgba(luma, 3, 1, 0.95, 0.45);
+    const v0 = pixelAt(out, 3, 0, 0);
+    const v1 = pixelAt(out, 3, 1, 0);
+    const v2 = pixelAt(out, 3, 2, 0);
+    expect(v0[0]).toBe(v0[1]);
+    expect(v0[1]).toBe(v0[2]);
+    expect(v0[3]).toBe(255);
+    expect(v0[0]).toBe(Math.round(0.95 * 255));
+    expect(v1[0]).toBe(Math.round(0.7 * 255));
+    expect(v2[0]).toBe(Math.round(0.45 * 255));
+  });
+
+  it('derives normals directly from a height field without extra smoothing', () => {
+    const w = 8;
+    const h = 4;
+    const height = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) height[y * w + x] = x / (w - 1);
+    }
+    const raw = normalRgbaFromHeight(height, w, h, 1, false);
+    const atEquator = pixelAt(raw, w, 4, 2);
+    const atPole = pixelAt(raw, w, 4, 0);
+    expect(atEquator[0]).not.toBe(128); // X slope encoded
+    expect(atEquator[3]).toBe(255);
+    // Pole rows fade horizontal gradients smoothly relative to the equator.
+    expect(Math.abs(atPole[0] - 128)).toBeLessThan(Math.abs(atEquator[0] - 128));
   });
 });

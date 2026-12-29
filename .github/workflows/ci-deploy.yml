@@ -68,6 +68,7 @@ jobs:
       - name: Fetch fresh ephemerides and validate
         run: |
           npm run data:snapshot
+          npm run data:local
           npm run data:history
           npm run data:validate
 

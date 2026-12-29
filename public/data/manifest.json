@@ -1406,6 +1406,39 @@
       ]
     },
     {
+      "id": "change-3",
+      "nameZh": "嫦娥三号着陆器",
+      "nameEn": "Chang'e 3 Lander",
+      "labelZh": "嫦娥三号",
+      "agency": "CNSA",
+      "category": "moon",
+      "targetZh": "月球（雨海虹湾）",
+      "phaseZh": "在月面长期管理并持续开展就位探测",
+      "status": "surface",
+      "statusChecked": "2026-12-28",
+      "launchDate": "2013-12-01",
+      "summary": "2013 年发射，12 月 14 日在月球雨海虹湾软着陆，是自 1976 年以来人类首个实现月面软着陆的探测器；着陆器此后长期处于月面工作状态，持续开展月表环境与天文观测。",
+      "orbitMode": "approx",
+      "glyph": "rover",
+      "orbitNote": "着陆器固定于月球雨海虹湾；轨道图上以月球位置近似表示，具体着陆点见月面全球图。",
+      "milestones": [
+        {
+          "date": "2013-12-01",
+          "title": "发射"
+        },
+        {
+          "date": "2013-12-14",
+          "title": "软着陆月球雨海虹湾"
+        }
+      ],
+      "sources": [
+        {
+          "label": "CNSA · 中国国家航天局",
+          "url": "https://www.cnsa.gov.cn/english/"
+        }
+      ]
+    },
+    {
       "id": "change-4",
       "nameZh": "嫦娥四号着陆器",
       "nameEn": "Chang'e 4 Lander",

@@ -132,6 +132,37 @@ export const trackIndexSchema = z.object({
   tracks: z.array(trackIndexEntrySchema),
 });
 
+/**
+ * Fine-cadence planet-centred track (km, ecliptic J2000 axes) for probes in a
+ * short-period local orbit. `center` is the body id the coordinates are relative to.
+ */
+export const localTrackSchema = z.object({
+  id: z.string().min(1),
+  center: z.string().min(1),
+  source: z.string().min(1),
+  start: z.number(),
+  end: z.number(),
+  stepMs: z.number().positive(),
+  approx: z.boolean().optional(),
+  note: z.string().optional(),
+  points: z.array(z.array(z.number()).length(4)).min(1),
+});
+
+export const localTrackIndexEntrySchema = z.object({
+  id: z.string().min(1),
+  center: z.string().min(1),
+  points: z.number().int().positive(),
+  start: z.number(),
+  end: z.number(),
+  stepMs: z.number().positive(),
+  approx: z.boolean().optional(),
+});
+
+export const localTrackIndexSchema = z.object({
+  updatedAt: z.string().min(1),
+  tracks: z.array(localTrackIndexEntrySchema),
+});
+
 export type MissionCategory = z.infer<typeof categorySchema>;
 export type OrbitElements = z.infer<typeof orbitElementsSchema>;
 export type BodyDef = z.infer<typeof bodyDefSchema>;
@@ -145,3 +176,6 @@ export type Snapshot = z.infer<typeof snapshotSchema>;
 export type Track = z.infer<typeof trackSchema>;
 export type TrackIndexEntry = z.infer<typeof trackIndexEntrySchema>;
 export type TrackIndex = z.infer<typeof trackIndexSchema>;
+export type LocalTrack = z.infer<typeof localTrackSchema>;
+export type LocalTrackIndexEntry = z.infer<typeof localTrackIndexEntrySchema>;
+export type LocalTrackIndex = z.infer<typeof localTrackIndexSchema>;

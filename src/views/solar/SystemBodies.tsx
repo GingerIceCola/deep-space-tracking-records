@@ -1,30 +1,76 @@
+import { useMemo } from 'react';
+import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Line } from '@react-three/drei';
 import { BODY_VISUALS } from '../../lib/bodyVisuals';
-import { satelliteTextureCanvas } from '../../lib/satelliteTextures';
-import type { SatelliteDef } from '../../lib/satellites';
+import { satelliteAngleRad, type SatelliteDef } from '../../lib/satellites';
+import { satelliteTextureSet } from '../../lib/satelliteTextures';
 import type { PlanetSystemLayout } from '../../lib/systemView';
-import { PlanetBody, SUN_KEY_LIGHT, type PlanetDetailMaps } from './BodyMeshes';
+import {
+  Atmosphere,
+  BODY_AMBIENT_INTENSITY,
+  BODY_FILL_INTENSITY,
+  PlanetBody,
+  SUN_KEY_LIGHT,
+  type PlanetDetailMaps,
+} from './BodyMeshes';
 
-const satelliteTextureCache = new Map<string, THREE.Texture>();
+interface MoonMaterialMaps {
+  map: THREE.Texture;
+  normalMap?: THREE.Texture;
+  roughnessMap?: THREE.Texture;
+}
 
-function satelliteTexture(
-  def: SatelliteDef,
-  textures: Record<string, THREE.Texture>,
-): THREE.Texture | null {
-  const visual = BODY_VISUALS[def.id];
-  if (visual?.texture && textures[visual.texture]) return textures[visual.texture];
-  const cached = satelliteTextureCache.get(def.id);
+const moonCanvasCache = new Map<string, MoonMaterialMaps>();
+
+/** Procedural albedo + normal + roughness CanvasTextures for one moon/quality (cached). */
+function proceduralMoonTextures(
+  id: string,
+  quality: 'standard' | 'hi',
+  anisotropy: number,
+): MoonMaterialMaps | null {
+  const key = `${id}:${quality}`;
+  const cached = moonCanvasCache.get(key);
   if (cached) return cached;
-  const canvas = satelliteTextureCanvas(def.id);
-  if (!canvas) return null;
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  satelliteTextureCache.set(def.id, tex);
-  return tex;
+  const set = satelliteTextureSet(id, quality);
+  if (!set) return null;
+  const map = new THREE.CanvasTexture(set.albedo);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.anisotropy = anisotropy;
+  map.needsUpdate = true;
+  let normalMap: THREE.CanvasTexture | undefined;
+  if (set.normal) {
+    normalMap = new THREE.CanvasTexture(set.normal);
+    normalMap.colorSpace = THREE.NoColorSpace;
+    normalMap.wrapS = THREE.RepeatWrapping;
+    normalMap.anisotropy = anisotropy;
+    normalMap.needsUpdate = true;
+  }
+  let roughnessMap: THREE.CanvasTexture | undefined;
+  if (set.roughness) {
+    roughnessMap = new THREE.CanvasTexture(set.roughness);
+    roughnessMap.colorSpace = THREE.NoColorSpace;
+    roughnessMap.wrapS = THREE.RepeatWrapping;
+    roughnessMap.anisotropy = anisotropy;
+    roughnessMap.needsUpdate = true;
+  }
+  const entry: MoonMaterialMaps = { map, normalMap, roughnessMap };
+  moonCanvasCache.set(key, entry);
+  return entry;
+}
+
+interface MoonSphereProps {
+  def: SatelliteDef;
+  position?: [number, number, number];
+  radius: number;
+  timeMs: number;
+  textures: Record<string, THREE.Texture>;
+  detail?: PlanetDetailMaps;
+  /** Unit vector from the moon toward the Sun (for atmosphere shells). */
+  sunDir?: [number, number, number];
+  lite?: boolean;
+  detailed?: boolean;
 }
 
 function MoonSphere({
@@ -33,36 +79,67 @@ function MoonSphere({
   radius,
   timeMs,
   textures,
+  detail,
+  sunDir = [0, 0.4, 1],
   lite = false,
   detailed = false,
-}: {
-  def: SatelliteDef;
-  position?: [number, number, number];
-  radius: number;
-  timeMs: number;
-  textures: Record<string, THREE.Texture>;
-  lite?: boolean;
-  detailed?: boolean;
-}) {
-  const map = satelliteTexture(def, textures);
-  const spin = (timeMs / (def.periodDays * 86_400_000)) * Math.PI * 2;
-  const segments = detailed ? (lite ? 32 : 64) : lite ? 16 : 32;
+}: MoonSphereProps) {
+  const gl = useThree((s) => s.gl);
+  const maxAnisotropy = Math.min(16, gl.capabilities.getMaxAnisotropy() || 8);
+  const visual = BODY_VISUALS[def.id];
+  const realTexture = visual?.texture ? textures[visual.texture] : undefined;
+  const material = useMemo<MoonMaterialMaps | null>(() => {
+    if (realTexture) {
+      return {
+        map: realTexture,
+        normalMap: detail?.normalMap,
+        roughnessMap: detail?.roughnessMap,
+      };
+    }
+    return proceduralMoonTextures(def.id, detailed ? 'hi' : 'standard', maxAnisotropy);
+  }, [def.id, realTexture, detail, maxAnisotropy, detailed]);
+
+  const map = material?.map ?? null;
+  const normalMap = lite ? undefined : material?.normalMap;
+  const roughnessMap = lite ? undefined : material?.roughnessMap;
+  const hasRoughness = !!roughnessMap;
+  // Tidally locked: spin follows the orbital phase (plus an optional texture offset).
+  const spin = satelliteAngleRad(def, timeMs) + ((visual?.lonOffsetDeg ?? 0) * Math.PI) / 180;
+  const shape = visual?.shape ?? [1, 1, 1];
+  const segments = detailed ? (lite ? 32 : 96) : lite ? 16 : 48;
+  const atmoRadius = radius * Math.max(shape[0], shape[1], shape[2]);
+
   return (
-    <group position={position} rotation={[0, spin, 0]}>
-      <mesh>
-        <sphereGeometry args={[radius, segments, Math.max(8, Math.round(segments / 2))]} />
-        {lite ? (
-          map ? (
-            <meshLambertMaterial map={map} />
+    <group position={position}>
+      <group rotation={[0, spin, 0]} scale={shape}>
+        <mesh>
+          <sphereGeometry args={[radius, segments, Math.max(8, Math.round(segments / 2))]} />
+          {map ? (
+            lite ? (
+              <meshLambertMaterial map={map} />
+            ) : (
+              <meshStandardMaterial
+                map={map}
+                normalMap={normalMap}
+                roughnessMap={roughnessMap}
+                roughness={hasRoughness ? 1 : visual?.roughness ?? 0.94}
+                metalness={0}
+              />
+            )
+          ) : lite ? (
+            <meshLambertMaterial color={visual?.fallback ?? def.color} />
           ) : (
-            <meshLambertMaterial color={def.color} />
-          )
-        ) : map ? (
-          <meshStandardMaterial map={map} roughness={0.94} metalness={0} />
-        ) : (
-          <meshStandardMaterial color={def.color} roughness={0.94} metalness={0} />
-        )}
-      </mesh>
+            <meshStandardMaterial
+              color={visual?.fallback ?? def.color}
+              roughness={visual?.roughness ?? 0.94}
+              metalness={0}
+            />
+          )}
+        </mesh>
+      </group>
+      {visual?.atmosphere && map && (
+        <Atmosphere config={visual.atmosphere} radius={atmoRadius} sunDir={sunDir} />
+      )}
     </group>
   );
 }
@@ -107,7 +184,7 @@ export function PlanetSystemBodies({
   const tilt = (visual.obliquityDeg * Math.PI) / 180;
   return (
     <>
-      <ambientLight intensity={0.24} color="#b8c6d8" />
+      <ambientLight intensity={BODY_AMBIENT_INTENSITY} color="#b8c6d8" />
       <directionalLight
         position={[sunDir[0] * 10, sunDir[1] * 10, sunDir[2] * 10]}
         intensity={SUN_KEY_LIGHT}
@@ -115,7 +192,7 @@ export function PlanetSystemBodies({
       />
       <directionalLight
         position={[-sunDir[0] * 10, -sunDir[1] * 10, -sunDir[2] * 10]}
-        intensity={0.32}
+        intensity={BODY_FILL_INTENSITY}
         color="#a9b8d0"
       />
       <group rotation={[0, 0, tilt]}>
@@ -152,6 +229,8 @@ export function PlanetSystemBodies({
               radius={moon.radius}
               timeMs={timeMs}
               textures={textures}
+              detail={details[moon.def.id]}
+              sunDir={sunDir}
               lite={lite}
             />
           </group>
@@ -165,6 +244,7 @@ export interface MoonFocusSceneProps {
   def: SatelliteDef;
   timeMs: number;
   textures: Record<string, THREE.Texture>;
+  details: Record<string, PlanetDetailMaps>;
   sunDir: [number, number, number];
   lite?: boolean;
 }
@@ -174,20 +254,30 @@ export function MoonFocusBodies({
   def,
   timeMs,
   textures,
-  sunDir,
+  details,
   lite = false,
 }: MoonFocusSceneProps) {
+  // The close-up is a showcase view with a fixed camera offset; a curated
+  // three-quarter key light keeps every moon well lit instead of showing its
+  // night side depending on where its parent happens to be in its orbit.
+  const showcaseSun: [number, number, number] = [-0.45, 0.38, 0.8];
+  const sunLen = Math.hypot(showcaseSun[0], showcaseSun[1], showcaseSun[2]);
+  const sunDir: [number, number, number] = [
+    showcaseSun[0] / sunLen,
+    showcaseSun[1] / sunLen,
+    showcaseSun[2] / sunLen,
+  ];
   return (
     <>
-      <ambientLight intensity={0.22} color="#b8c6d8" />
+      <ambientLight intensity={BODY_AMBIENT_INTENSITY} color="#b8c6d8" />
       <directionalLight
         position={[sunDir[0] * 10, sunDir[1] * 10, sunDir[2] * 10]}
         intensity={SUN_KEY_LIGHT}
-        color="#fff3df"
+        color="#fff6e8"
       />
       <directionalLight
         position={[-sunDir[0] * 10, -sunDir[1] * 10, -sunDir[2] * 10]}
-        intensity={0.38}
+        intensity={BODY_FILL_INTENSITY}
         color="#a9b8d0"
       />
       <MoonSphere
@@ -195,6 +285,8 @@ export function MoonFocusBodies({
         radius={1}
         timeMs={timeMs}
         textures={textures}
+        detail={details[def.id]}
+        sunDir={sunDir}
         lite={lite}
         detailed
       />

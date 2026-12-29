@@ -1,4 +1,13 @@
-import { manifestSchema, snapshotSchema, trackSchema, type Manifest, type Snapshot, type Track } from './schema';
+import {
+  localTrackSchema,
+  manifestSchema,
+  snapshotSchema,
+  trackSchema,
+  type LocalTrack,
+  type Manifest,
+  type Snapshot,
+  type Track,
+} from './schema';
 
 export interface SiteData {
   manifest: Manifest;
@@ -7,6 +16,7 @@ export interface SiteData {
 
 let siteDataPromise: Promise<SiteData> | null = null;
 const trackCache = new Map<string, Promise<Track | null>>();
+const localTrackCache = new Map<string, Promise<LocalTrack | null>>();
 
 function dataUrl(path: string): string {
   return new URL(`data/${path}`, document.baseURI).toString();
@@ -65,4 +75,26 @@ export function loadTrack(id: string): Promise<Track | null> {
 /** Earth-centred history track (km), generated for lunar missions. */
 export function loadGeoTrack(id: string): Promise<Track | null> {
   return loadTrackFile(`tracks/geo/${id}.json`);
+}
+
+/**
+ * Fine-cadence planet-centred track (km) for a probe in a short-period local
+ * orbit, used by the planet-system views.
+ */
+export function loadLocalTrack(id: string): Promise<LocalTrack | null> {
+  let p = localTrackCache.get(id);
+  if (!p) {
+    p = (async () => {
+      try {
+        const raw = await fetchJson(dataUrl(`tracks/local/${id}.json`), false);
+        return localTrackSchema.parse(raw);
+      } catch (e) {
+        // Most probes have no local track (long-period or heliocentric); that
+        // simply falls back to the snapshot-based arc.
+        return null;
+      }
+    })();
+    localTrackCache.set(id, p);
+  }
+  return p;
 }

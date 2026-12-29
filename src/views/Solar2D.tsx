@@ -35,6 +35,7 @@ import {
   satelliteRadiusFactor,
 } from '../lib/satellites';
 import { buildPlanetSystemLayout, moonFocusFor } from '../lib/systemView';
+import { buildPlanetSystemProbes } from '../lib/systemProbes';
 import { FONT_STACK, probeGlyphKind, type ProbeGlyphKind } from '../lib/catalogMeta';
 import { formatAU, formatKm } from '../lib/format';
 import {
@@ -48,7 +49,7 @@ import {
   type SnapshotState,
   type DisplaySample,
 } from '../lib/scene';
-import type { Manifest, Mission, Snapshot, Track } from '../lib/schema';
+import type { LocalTrack, Manifest, Mission, Snapshot, Track } from '../lib/schema';
 import { publishSunLight, sunLightFromViewport } from '../lib/sunLight';
 import { useCompactTextures } from '../lib/textures';
 import { useAppStore, type CategoryFilter } from '../store/useAppStore';
@@ -81,6 +82,7 @@ interface Props {
   showAllTracks: boolean;
   showLabels: boolean;
   tracks: TrackMaps;
+  localTracks: Record<string, LocalTrack | undefined>;
   onSelect: (id: string | null) => void;
   onHover: (id: string | null) => void;
   onEnterEarthMoon: () => void;
@@ -131,6 +133,10 @@ const BODY_GLINT: Record<string, number> = {
   mars: 0.08,
   uranus: 0.1,
   neptune: 0.13,
+  europa: 0.16,
+  enceladus: 0.2,
+  triton: 0.12,
+  ariel: 0.09,
 };
 
 function rgb(hex: string, a = 1): string {
@@ -177,14 +183,16 @@ function drawBodyDisc(
   };
   if (visual.ring) drawRing('back');
 
-  if (id === 'earth') {
-    const gg = ctx.createRadialGradient(sx, sy, rad * 0.92, sx, sy, rad * 1.62);
-    gg.addColorStop(0, 'rgba(126,160,192,0.26)');
-    gg.addColorStop(0.36, 'rgba(126,160,192,0.14)');
-    gg.addColorStop(1, 'rgba(126,160,192,0)');
+  if (visual.atmosphere) {
+    const reach = rad * (1.35 + 0.35 * Math.min(1.2, visual.atmosphere.scale - 1));
+    const gg = ctx.createRadialGradient(sx, sy, rad * 0.92, sx, sy, reach);
+    const strength = Math.min(0.55, 0.2 + 0.3 * visual.atmosphere.strength);
+    gg.addColorStop(0, rgb(visual.atmosphere.color, strength));
+    gg.addColorStop(0.38, rgb(visual.atmosphere.color, strength * 0.5));
+    gg.addColorStop(1, rgb(visual.atmosphere.color, 0));
     ctx.fillStyle = gg;
     ctx.beginPath();
-    ctx.arc(sx, sy, rad * 1.62, 0, Math.PI * 2);
+    ctx.arc(sx, sy, reach, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -433,6 +441,7 @@ export default function Solar2D(props: Props) {
     showAllTracks,
     showLabels,
     tracks,
+    localTracks,
     onSelect,
     onHover,
     onEnterEarthMoon,
@@ -444,6 +453,7 @@ export default function Solar2D(props: Props) {
   const moonId = useAppStore((s) => s.moonId);
   const enterSystem = useAppStore((s) => s.enterSystem);
   const enterMoon = useAppStore((s) => s.enterMoon);
+  const openMoonMap = useAppStore((s) => s.openMoonMap);
 
   const view = useMemo(
     () => buildFrameView(state, snapshot, frame, preset, scaleMode),
@@ -457,6 +467,13 @@ export default function Solar2D(props: Props) {
     [manifest],
   );
   const moonRing = useMemo(() => (atEarthMoon ? moonGeocentricRing(snapshot) : []), [atEarthMoon, snapshot]);
+  const systemProbeLayout = useMemo(
+    () =>
+      systemId && !moonId
+        ? buildPlanetSystemProbes(systemId, state, snapshot, time, sizeMode, localTracks)
+        : null,
+    [systemId, moonId, state, snapshot, time, sizeMode, localTracks],
+  );
   const stars = useMemo(() => makeStars(380), []);
   const compact = useCompactTextures();
   const [, setSpriteVersion] = useState(0);
@@ -520,16 +537,31 @@ export default function Solar2D(props: Props) {
   // Bake textured sphere sprites once per frame; redraw when they are ready.
   useEffect(() => {
     let alive = true;
-    const ids = moonId
-      ? [moonId]
-      : systemId
-        ? [systemId, ...(SATELLITES_BY_PARENT[systemId] ?? []).map((s) => s.id)]
-        : atEarthMoon
-          ? ['earth', 'moon']
-          : preset === 'inner'
-            ? ['sun', 'mercury', 'venus', 'earth', 'mars']
-            : SOLAR_BODY_IDS;
-    const tasks: Array<Promise<unknown>> = ids.map((id) => ensureBodySprite(id, compact));
+    const tasks: Array<Promise<unknown>> = [];
+    if (moonId) {
+      tasks.push(ensureBodySprite(moonId, compact));
+    } else if (systemId) {
+      tasks.push(ensureBodySprite(systemId, compact));
+      for (const sat of SATELLITES_BY_PARENT[systemId] ?? []) {
+        tasks.push(ensureBodySprite(sat.id, compact));
+      }
+    } else if (atEarthMoon) {
+      tasks.push(ensureBodySprite('earth', compact), ensureBodySprite('moon', compact));
+    } else {
+      const bodyIds = preset === 'inner' ? ['sun', 'mercury', 'venus', 'earth', 'mars'] : SOLAR_BODY_IDS;
+      for (const id of bodyIds) tasks.push(ensureBodySprite(id, compact));
+      // Earth's Moon uses its bundled map; other moons bake cheap procedural
+      // sprites in the overview so they never trigger large texture downloads.
+      tasks.push(ensureBodySprite('moon', compact));
+      const seen = new Set<string>();
+      for (const id of bodyIds) {
+        for (const sat of SATELLITES_BY_PARENT[id] ?? []) {
+          if (sat.id === 'moon' || seen.has(sat.id)) continue;
+          seen.add(sat.id);
+          tasks.push(ensureBodySprite(sat.id, compact, true));
+        }
+      }
+    }
     const needsRing = systemId === 'saturn' || (!systemId && !moonId && !atEarthMoon && preset === 'full');
     if (needsRing) tasks.push(ensureRingSprites(compact));
     Promise.allSettled(tasks).then(() => {
@@ -727,8 +759,8 @@ export default function Solar2D(props: Props) {
 
     // ---- planet-system / satellite drill-down views ----
     const focusMoon = moonId ? moonFocusFor(moonId) : null;
-    const focusSystem = systemId ? buildPlanetSystemLayout(systemId, time, sizeMode) : null;
-    if (focusMoon || focusSystem) {
+    const baseFocusSystem = systemId ? buildPlanetSystemLayout(systemId, time, sizeMode) : null;
+    if (focusMoon || baseFocusSystem) {
       const focusHits: Hit[] = [];
       const tr = transformRef.current;
       const k = tr.k;
@@ -745,11 +777,71 @@ export default function Solar2D(props: Props) {
         const [cx, cy] = toFocusScreen(0, 0);
         const R = (Math.min(W, H) * 0.36) * zoomScale;
         drawBodyDisc(ctx, focusMoon.def.id, cx, cy, R, sunAngle, compact);
-      } else if (focusSystem) {
+      } else if (baseFocusSystem) {
+        const probeLayout = systemProbeLayout;
+        const focusSystem = probeLayout
+          ? { ...baseFocusSystem, fitRadius: Math.max(baseFocusSystem.fitRadius, probeLayout.fitRadius) }
+          : baseFocusSystem;
         const planetPos = state.bodies[focusSystem.planetId]?.pos;
         const sunAngle = planetPos ? Math.atan2(planetPos[1], -planetPos[0]) : 0.6;
         const unit = (Math.min(W, H) * 0.42) / focusSystem.fitRadius;
         const [cx, cy] = toFocusScreen(0, 0);
+        const placedLabels: Array<{ l: number; r: number; t: number; b: number }> = [];
+        const drawFocusLabel = (
+          text: string,
+          x: number,
+          y: number,
+          offsetX: number,
+          opts: { color: string; size: number; weight: number; force?: boolean },
+        ) => {
+          ctx.save();
+          ctx.font = `${opts.weight} ${opts.size}px ${FONT_STACK}`;
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          const w = ctx.measureText(text).width;
+          const lx = x + offsetX;
+          const box = {
+            l: lx - 2,
+            r: lx + w + 4,
+            t: y - opts.size * 0.65,
+            b: y + opts.size * 0.65,
+          };
+          const overlaps = placedLabels.some(
+            (p) => !(box.r < p.l || box.l > p.r || box.b < p.t || box.t > p.b),
+          );
+          if (opts.force || !overlaps) {
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 2.4;
+            ctx.strokeStyle = 'rgba(5,6,8,0.82)';
+            ctx.strokeText(text, lx, y);
+            ctx.fillStyle = opts.color;
+            ctx.fillText(text, lx, y);
+            if (!opts.force) placedLabels.push(box);
+          }
+          ctx.restore();
+        };
+        const drawArc = (
+          points: Array<[number, number]>,
+          style: { color: string; alpha: number; width: number; dash?: number[] },
+        ) => {
+          if (points.length < 2) return;
+          ctx.save();
+          ctx.globalAlpha = style.alpha;
+          ctx.strokeStyle = style.color;
+          ctx.lineWidth = style.width;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          if (style.dash) ctx.setLineDash(style.dash);
+          ctx.beginPath();
+          for (let i = 0; i < points.length; i++) {
+            const [sx, sy] = toFocusScreen(points[i][0] * unit, -points[i][1] * unit);
+            if (i === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+          ctx.restore();
+        };
+
         ctx.save();
         for (const moon of focusSystem.moons) {
           const orbitPx = moon.orbitRadius * unit * k;
@@ -761,6 +853,46 @@ export default function Solar2D(props: Props) {
           ctx.stroke();
         }
         ctx.restore();
+
+        // Probe trajectories relative to the planet (snapshot-window arcs).
+        if (probeLayout) {
+          for (const item of probeLayout.probes) {
+            const id = item.id;
+            const p = item.state;
+            const isSel = id === selectedId;
+            const isHover = id === hoverId;
+            const isMatch = matchIds.has(id) || isSel || isHover;
+            if (!isMatch) continue;
+            const approx = p.approx;
+            if (isSel || isHover) {
+              if (item.past2.length > 1) {
+                drawArc(item.past2, {
+                  color: isSel ? ACCENT : '#e4e6eb',
+                  alpha: isSel ? (approx ? 0.86 : 0.92) : 0.55,
+                  width: isSel ? 1.8 : 1.35,
+                  ...(approx ? { dash: [2.5, 4] } : {}),
+                });
+              }
+              if (item.future2.length > 1) {
+                drawArc(item.future2, {
+                  color: isSel ? ACCENT : '#d7d1c5',
+                  alpha: isSel ? (approx ? 0.7 : 0.74) : 0.36,
+                  width: isSel ? 1.5 : 1,
+                  dash: approx ? [4, 4] : [3.5, 5],
+                });
+              }
+            } else if (item.past2.length > 1) {
+              // Unselected probes keep a short recent wake instead of a dense bundle.
+              drawArc(item.past2.slice(-8), {
+                color: approx ? '#7f8a99' : TRAIL,
+                alpha: approx ? 0.22 : 0.24,
+                width: 1,
+                ...(approx ? { dash: [2.5, 4] } : {}),
+              });
+            }
+          }
+        }
+
         drawBodyDisc(
           ctx,
           focusSystem.planetId,
@@ -779,18 +911,76 @@ export default function Solar2D(props: Props) {
           drawBodyDisc(ctx, moon.def.id, mx, my, rad, sunAngle, compact);
           focusHits.push({ kind: 'body', id: moon.def.id, x: mx, y: my });
           if (mx > -80 && mx < W + 80 && my > -40 && my < H + 40) {
+            const tw = (() => {
+              ctx.save();
+              ctx.font = `500 12.5px ${FONT_STACK}`;
+              const w = ctx.measureText(moon.def.nameZh).width;
+              ctx.restore();
+              return w;
+            })();
+            drawFocusLabel(moon.def.nameZh, mx, my, rad + 7, {
+              color: '#d7dae0',
+              size: 12.5,
+              weight: 500,
+            });
+            // Reserve the moon label so nearby probe labels avoid it.
+            placedLabels.push({ l: mx + rad + 5, r: mx + rad + 9 + tw, t: my - 9, b: my + 9 });
+          }
+        }
+
+        if (probeLayout) {
+          const ordered = [...probeLayout.probes].sort((a, b) => {
+            const sa = a.id === selectedId ? 2 : a.id === hoverId ? 1 : 0;
+            const sb = b.id === selectedId ? 2 : b.id === hoverId ? 1 : 0;
+            return sa - sb;
+          });
+          for (const item of ordered) {
+            const p = item.state;
+            const id = item.id;
+            if (!p.available) continue;
+            const isSel = id === selectedId;
+            const isHover = id === hoverId;
+            const isMatch = matchIds.has(id) || isSel || isHover;
+            const [px, py] = toFocusScreen(item.pos2[0] * unit, -item.pos2[1] * unit);
+            const approx = p.approx;
+            const color = isSel ? ACCENT : isHover ? '#ffffff' : approx ? '#8e8e98' : '#b8b8c0';
+            const glyphSize = isSel ? 16.5 : isHover ? 14.5 : 11.5;
             ctx.save();
-            ctx.font = `500 12.5px ${FONT_STACK}`;
-            ctx.textBaseline = 'middle';
-            ctx.textAlign = 'left';
-            ctx.lineJoin = 'round';
-            ctx.lineWidth = 2.4;
-            ctx.strokeStyle = 'rgba(5,6,8,0.82)';
-            const lx = mx + rad + 7;
-            ctx.strokeText(moon.def.nameZh, lx, my);
-            ctx.fillStyle = '#d7dae0';
-            ctx.fillText(moon.def.nameZh, lx, my);
+            ctx.globalAlpha = isMatch ? 1 : 0.28;
+            if (isSel || isHover) {
+              const ringR = isSel ? 12 : 10.5;
+              const g = ctx.createRadialGradient(px, py, ringR * 0.5, px, py, ringR * 2.1);
+              g.addColorStop(0, isSel ? 'rgba(76,166,255,0.24)' : 'rgba(245,245,247,0.14)');
+              g.addColorStop(1, 'rgba(76,166,255,0)');
+              ctx.fillStyle = g;
+              ctx.beginPath();
+              ctx.arc(px, py, ringR * 2.1, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = isSel ? 'rgba(76,166,255,0.82)' : 'rgba(245,245,247,0.42)';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.arc(px, py, ringR, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            drawProbeGlyph(ctx, probeGlyphKind(p.mission), px, py, glyphSize, color, approx);
             ctx.restore();
+            focusHits.push({ kind: 'probe', id, x: px, y: py });
+            if (px > -60 && px < W + 60 && py > -30 && py < H + 30 && (isMatch || isSel)) {
+              if (showLabels || isSel || isHover) {
+                drawFocusLabel(
+                  `${approx ? '≈ ' : ''}${p.mission.labelZh ?? p.mission.nameZh}`,
+                  px,
+                  py,
+                  glyphSize + 9,
+                  {
+                    color: isSel ? '#eaf3ff' : isHover ? '#ffffff' : '#b9bcc4',
+                    size: isSel ? 12.5 : 11.5,
+                    weight: isSel || isHover ? 600 : 500,
+                    force: isSel || isHover,
+                  },
+                );
+              }
+            }
           }
         }
       }
@@ -1017,18 +1207,21 @@ export default function Solar2D(props: Props) {
       if (!visual) return;
       if (visual.ring) drawRing('back', sx, sy, rad);
 
-      if (id === 'earth') {
-        const gg = ctx.createRadialGradient(sx, sy, rad * 0.92, sx, sy, rad * 1.62);
-        gg.addColorStop(0, 'rgba(126,160,192,0.26)');
-        gg.addColorStop(0.36, 'rgba(126,160,192,0.14)');
-        gg.addColorStop(1, 'rgba(126,160,192,0)');
+      if (visual.atmosphere) {
+        const reach = rad * (1.35 + 0.35 * Math.min(1.2, visual.atmosphere.scale - 1));
+        const gg = ctx.createRadialGradient(sx, sy, rad * 0.92, sx, sy, reach);
+        const strength = Math.min(0.55, 0.2 + 0.3 * visual.atmosphere.strength);
+        gg.addColorStop(0, rgb(visual.atmosphere.color, strength));
+        gg.addColorStop(0.38, rgb(visual.atmosphere.color, strength * 0.5));
+        gg.addColorStop(1, rgb(visual.atmosphere.color, 0));
         ctx.fillStyle = gg;
         ctx.beginPath();
-        ctx.arc(sx, sy, rad * 1.62, 0, Math.PI * 2);
+        ctx.arc(sx, sy, reach, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      const sprite = getCachedBodySprite(id, compact);
+      const isProceduralMoon = !!SATELLITE_BY_ID[id] && id !== 'moon';
+      const sprite = getCachedBodySprite(id, compact, isProceduralMoon);
       const hx = sx + Math.cos(sunAngle) * rad * 0.55;
       const hy = sy + Math.sin(sunAngle) * rad * 0.55;
 
@@ -1570,7 +1763,8 @@ export default function Solar2D(props: Props) {
     } else if (best.kind === 'cluster') {
       zoomToCluster(best.x, best.y);
     } else if (best.kind === 'body') {
-      if (SATELLITE_BY_ID[best.id]) enterMoon(best.id);
+      if (atEarthMoon && best.id === 'moon') openMoonMap();
+      else if (SATELLITE_BY_ID[best.id]) enterMoon(best.id);
       else enterSystem(best.id);
     }
   };
@@ -1683,6 +1877,29 @@ export default function Solar2D(props: Props) {
           </svg>
         </button>
       </div>
+      {atEarthMoon && !moonId && (
+        <div className="moon-map-launch">
+          <button
+            type="button"
+            className="chrome-surface"
+            onClick={openMoonMap}
+            aria-label="打开月球全球平面图"
+            title="查看月面着陆点与里程"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <path
+                d="M9.6 4.2c-1.8.4-3 1.9-3 3.8 0 1.9 1.2 3.4 3 3.8"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+            </svg>
+            月面图
+          </button>
+        </div>
+      )}
       <span className="sr-only" aria-live="polite">
         {selected
           ? `${selected.mission.nameZh}：距地球 ${formatKm(selected.distEarthKm)}，距太阳 ${formatAU(selected.distSunKm / 149597870.7)}`

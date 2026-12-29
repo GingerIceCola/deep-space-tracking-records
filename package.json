@@ -16,9 +16,10 @@
     "test:e2e": "npm run build && playwright test",
     "data:plan": "tsx scripts/plan-data.ts",
     "data:snapshot": "tsx scripts/fetch-snapshot.ts",
+    "data:local": "tsx scripts/build-local-tracks.ts",
     "data:history": "tsx scripts/build-history.ts",
     "data:validate": "tsx scripts/validate-data.ts",
-    "data:all": "npm run data:snapshot && npm run data:history && npm run data:validate"
+    "data:all": "npm run data:snapshot && npm run data:local && npm run data:history && npm run data:validate"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.0",

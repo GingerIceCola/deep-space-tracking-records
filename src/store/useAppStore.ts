@@ -4,6 +4,7 @@ import type { FrameKind, PresetKind, ScaleMode, SizeMode, SortMode } from '../li
 import { bodySystemId, isKnownBodyFilter, isPlanetSystemId } from '../lib/bodySystems';
 import { SATELLITE_BY_ID } from '../lib/satellites';
 import type { MissionCategory } from '../lib/schema';
+import { surfaceAssetForMission, type SurfaceBodyId } from '../lib/surfaceSites';
 
 export type ViewMode = '2d' | '3d';
 export type CategoryFilter = MissionCategory | 'all';
@@ -25,6 +26,14 @@ export interface AppState {
   systemId: string | null;
   /** Satellite currently zoomed in; its parent system stays open. */
   moonId: string | null;
+  /**
+   * 2D surface-map sublevel: 'mars' (火星全球图) or 'moon' (月面全球图).
+   * Selecting a surface mission enters it automatically; the Moon drill-down
+   * can also open it without a selection. Ignored in 3D.
+   */
+  mapBodyId: SurfaceBodyId | null;
+  /** Full-screen Mars surface scene opened from a rover's surface card. */
+  sceneMissionId: string | null;
   selectedId: string | null;
   hoverId: string | null;
   category: CategoryFilter;
@@ -58,6 +67,12 @@ export interface AppState {
   enterMoon: (moonId: string) => void;
   exitMoon: () => void;
   exitSystem: () => void;
+  /** Drill from 地月系 into the Moon's 2D global surface map. */
+  openMoonMap: () => void;
+  /** Leave the 2D surface map sublevel; clears a selected surface mission. */
+  exitSurfaceMap: () => void;
+  openSurfaceScene: (missionId: string) => void;
+  closeSurfaceScene: () => void;
   selectMission: (id: string | null) => void;
   hoverMission: (id: string | null) => void;
   setCategory: (category: CategoryFilter) => void;
@@ -93,6 +108,8 @@ function readInitialState(): Pick<
   | 'bodyFilter'
   | 'systemId'
   | 'moonId'
+  | 'mapBodyId'
+  | 'sceneMissionId'
   | 'selectedId'
   | 'hoverId'
   | 'category'
@@ -118,6 +135,8 @@ function readInitialState(): Pick<
     bodyFilter: null as string | null,
     systemId: null as string | null,
     moonId: null as string | null,
+    mapBodyId: null as SurfaceBodyId | null,
+    sceneMissionId: null as string | null,
     selectedId: null as string | null,
     hoverId: null as string | null,
     category: 'all' as CategoryFilter,
@@ -172,6 +191,28 @@ function readInitialState(): Pick<
   }
   const sel = sp.get('sel');
   if (sel) initial.selectedId = sel;
+  const map = sp.get('map');
+  if (map === 'moon') {
+    initial.frame = 'earthMoon';
+    initial.systemId = null;
+    initial.moonId = null;
+    initial.mapBodyId = 'moon';
+    initial.bodyFilter = 'earth';
+  } else if (map === 'mars') {
+    initial.frame = 'solar';
+    initial.systemId = 'mars';
+    initial.moonId = null;
+    initial.mapBodyId = 'mars';
+    initial.bodyFilter = 'mars';
+  }
+  const scene = sp.get('scene');
+  if (scene) {
+    const ref = surfaceAssetForMission(scene);
+    if (ref?.asset.scene) {
+      initial.sceneMissionId = scene;
+      if (!initial.selectedId) initial.selectedId = scene;
+    }
+  }
   const cat = sp.get('cat');
   if (cat && CATEGORY_SET.has(cat)) initial.category = cat as CategoryFilter;
   const q = sp.get('q');
@@ -198,8 +239,8 @@ export const useAppStore = create<AppState>((set) => ({
 
   setView: (view) =>
     set(view === '2d' ? { view, inspecting: false, inspectRequest: null } : { view }),
-  setFrame: (frame) => set({ frame, systemId: null, moonId: null }),
-  setPreset: (preset) => set({ preset, frame: 'solar', systemId: null, moonId: null }),
+  setFrame: (frame) => set({ frame, systemId: null, moonId: null, mapBodyId: null }),
+  setPreset: (preset) => set({ preset, frame: 'solar', systemId: null, moonId: null, mapBodyId: null }),
   setScaleMode: (scaleMode) => set({ scaleMode }),
   setSizeMode: (sizeMode) => set({ sizeMode }),
   setBodyFilter: (bodyFilter) => set({ bodyFilter: bodyFilter ? bodySystemId(bodyFilter) : null }),
@@ -224,6 +265,7 @@ export const useAppStore = create<AppState>((set) => ({
         query: '',
         listOpen: true,
         moonId: null,
+        mapBodyId: null,
         inspectRequest: null,
       };
       if (system === 'earth') {
@@ -243,6 +285,7 @@ export const useAppStore = create<AppState>((set) => ({
         query: '',
         listOpen: true,
         moonId,
+        mapBodyId: null,
         inspectRequest: null,
       };
       if (parent === 'earth') {
@@ -258,11 +301,40 @@ export const useAppStore = create<AppState>((set) => ({
       return {
         systemId: null,
         moonId: null,
+        mapBodyId: null,
         frame: 'solar' as FrameKind,
         bodyFilter: clearFilter ? null : s.bodyFilter,
         inspectRequest: null,
       };
     }),
+  openMoonMap: () =>
+    set(() => ({
+      frame: 'earthMoon' as FrameKind,
+      systemId: null,
+      moonId: null,
+      mapBodyId: 'moon' as SurfaceBodyId,
+      bodyFilter: 'earth',
+      category: 'all' as CategoryFilter,
+      query: '',
+      listOpen: false,
+      inspectRequest: null,
+    })),
+  exitSurfaceMap: () =>
+    set((s) => {
+      const selected = s.selectedId ? surfaceAssetForMission(s.selectedId) : null;
+      const clearSelected = Boolean(selected && selected.site.bodyId === s.mapBodyId);
+      return {
+        mapBodyId: null,
+        ...(clearSelected ? { selectedId: null, inspectRequest: null } : {}),
+      };
+    }),
+  openSurfaceScene: (missionId) =>
+    set((s) => {
+      const ref = surfaceAssetForMission(missionId);
+      if (!ref?.asset.scene) return {};
+      return { sceneMissionId: missionId, selectedId: missionId, inspectRequest: null };
+    }),
+  closeSurfaceScene: () => set({ sceneMissionId: null }),
   selectMission: (selectedId) =>
     set((s) => ({
       selectedId,
@@ -302,6 +374,8 @@ export const useAppStore = create<AppState>((set) => ({
       bodyFilter: null,
       systemId: null,
       moonId: null,
+      mapBodyId: null,
+      sceneMissionId: null,
       selectedId: null,
       hoverId: null,
       category: 'all',

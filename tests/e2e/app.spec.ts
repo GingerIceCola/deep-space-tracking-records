@@ -361,7 +361,7 @@ test('clicking a planet body enters its system, filters missions, and returns', 
   await expect(page).toHaveURL(/system=jupiter/);
   await expect(page.locator('.view3d')).toHaveAttribute('data-system', 'jupiter');
   await expect(page.locator('.system-nav')).toContainText('木星');
-  await expect(page.locator('.system-overlay .mk-anchor')).toHaveCount(4);
+  await expect(page.locator('.system-overlay .mk-anchor[data-moon-id]')).toHaveCount(4);
   await expect(page.locator('.body-filter-chip')).toContainText('行星系 · 木星');
   const names = await page.locator('.mission-row .row-name').allTextContents();
   expect(names).toContain('朱诺号');
@@ -391,7 +391,7 @@ test('enters Mars system from its body, focuses Phobos, and steps back with the 
   await clickBody(page, 'mars');
   await expect(page.locator('.view3d')).toHaveAttribute('data-system', 'mars');
   await expect(page.locator('.system-nav-title')).toHaveText('火星');
-  await expect(page.locator('.system-overlay .mk-anchor')).toHaveCount(2);
+  await expect(page.locator('.system-overlay .mk-anchor[data-moon-id]')).toHaveCount(2);
   await expect(page.locator('.mission-row')).toHaveCount(MARS_MISSIONS);
   await page.waitForTimeout(900);
 
@@ -594,7 +594,7 @@ test('marks unmodeled approximate-orbit missions with a dashed glyph in list, su
   await expect(marker.locator('.m3-label')).toContainText('≈ SOHO');
 });
 
-test('keeps a modeled approximate-orbit mission as a dashed glyph with a close-up model', async ({ page }) => {
+test('routes a surface mission into its system, shows the Mars map, and opens its surface scene', async ({ page }) => {
   const modelRequests: string[] = [];
   page.on('request', (r) => {
     if (r.url().includes('/models/probes/')) modelRequests.push(r.url().split('/').pop() ?? r.url());
@@ -602,18 +602,128 @@ test('keeps a modeled approximate-orbit mission as a dashed glyph with a close-u
   await page.goto('/?view=3d&sel=perseverance');
   await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.summary-flags .mode-chip')).toHaveText(/近似轨道/);
-  const marker = page.locator('.m3-probe.is-sel');
-  await expect(marker).toHaveAttribute('title', '毅力号', { timeout: 15_000 });
-  await expect(marker).toHaveClass(/is-approx/);
-  await expect(marker.locator('.m3-glyph')).toBeVisible();
-  await expect(marker.locator('.m3-glyph')).toHaveAttribute('stroke-dasharray', '2.4 2');
-  await expect(marker.locator('.m3-label')).toContainText('≈ 毅力号');
-  await expect.poll(() => modelRequests).toEqual(['perseverance.glb']);
+  await expect(page.locator('.view3d')).toHaveAttribute('data-system', 'mars');
+  await expect(page.locator('.system-nav-title')).toHaveText('火星');
+  await expect(page.locator('.detail-title')).toHaveText('毅力号火星车');
+  await expect(page.locator('.detail-surface-card')).toContainText('45.22 km');
+  await expect(page.locator('.detail-surface-card')).toContainText('截至 2026-10-11');
+  // Surface rovers never float in the orbital system view or preload a GLB there.
+  await expect(page.locator('.system-overlay [data-probe-id="perseverance"]')).toHaveCount(0);
+  await expect(page.locator('.view3d-controls button', { hasText: '近看' })).toBeDisabled();
+  await page.waitForTimeout(500);
+  expect(modelRequests).toEqual([]);
 
-  const near = page.locator('.view3d-controls button', { hasText: '近看' });
-  await expect(near).toBeEnabled();
-  await near.click();
-  await expect(page.locator('.view3d')).toHaveAttribute('data-inspect', 'perseverance');
+  await page.getByRole('button', { name: '2D 轨道图', exact: true }).click();
+  await expect(page.locator('.surface-map')).toHaveAttribute('data-body', 'mars');
+  await expect(page.locator('.surface-popover')).toContainText('毅力号');
+  await expect(page.locator('.surface-popover')).toContainText('45.22 km');
+  await page.locator('.surface-popover').getByRole('button', { name: '进入地表' }).click();
+  await expect(page.locator('.surface-scene canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.surface-hud-title')).toHaveText('毅力号');
+  await expect(page.locator('.surface-hud-metrics')).toContainText('45.22 km');
+  await expect.poll(() => modelRequests).toContain('perseverance.glb');
+
+  await page.getByRole('button', { name: '返回火星视图' }).click();
+  await expect(page.locator('.surface-map')).toHaveAttribute('data-body', 'mars');
+  await expect(page.locator('.surface-popover')).toContainText('毅力号');
+});
+
+test('clicking probes from the solar overview enters the system they are currently in', async ({ page }) => {
+  await page.goto('/?view=3d');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  await openMission(page, '朱诺号', '朱诺号');
+  await expect(page.locator('.view3d')).toHaveAttribute('data-system', 'jupiter', { timeout: 15_000 });
+  await expect(page.locator('.system-nav-title')).toHaveText('木星');
+  await expect(page.locator('.system-overlay [data-probe-id="juno"] .m3-probe')).toHaveClass(/is-sel/);
+  await expect(page.locator('.summary-flags')).toHaveCount(0);
+  await expect(page).toHaveURL(/system=jupiter/);
+  await expect(page).toHaveURL(/sel=juno/);
+
+  // JUICE is still cruising near Venus, so clicking it leaves the Jupiter system.
+  await openMission(page, 'JUICE', 'JUICE');
+  await expect(page.locator('.view3d')).not.toHaveAttribute('data-system', /.+/, { timeout: 15_000 });
+  await expect(page.locator('.system-nav')).toHaveCount(0);
+  await expect(page.locator('.m3-probe.is-sel')).toHaveAttribute('title', 'JUICE');
+  await expect(page).not.toHaveURL(/system=/);
+});
+
+test('2D switches between a planet orbital view and its flat landing map by selection', async ({ page }) => {
+  await page.goto('/?view=2d');
+  await expect(page.locator('.view2d-canvas')).toBeVisible();
+  await openMission(page, '好奇号', '好奇号');
+  await expect(page.locator('.surface-map')).toHaveAttribute('data-body', 'mars');
+  await expect(page.locator('.mission-list')).not.toHaveClass(/is-open/);
+  await expect(page.locator('.surface-popover')).toContainText('38.07 km');
+  await expect(page.locator('.surface-popover')).toContainText('2026-10-11');
+
+  // Switching to another landing pin updates the popover and the detail panel.
+  await page.locator('.surface-pin').filter({ hasText: '毅力号' }).click();
+  await expect(page.locator('.surface-popover')).toContainText('45.22 km');
+  await expect(page.locator('.detail-title')).toHaveText('毅力号火星车');
+
+  // Selecting an orbiter returns 2D to the Mars orbital view.
+  await openMission(page, '火星勘测', '火星勘测轨道飞行器');
+  await expect(page.locator('.surface-map')).toHaveCount(0);
+  await expect(page.locator('.view2d-canvas')).toBeVisible();
+  await expect(page.locator('.system-nav-title')).toHaveText('火星');
+  await expect(page.locator('.body-filter-chip')).toContainText('行星系 · 火星');
+
+  // Back from the orbital view returns to the solar overview; opening the map
+  // again via a surface mission re-enters Mars and restores the landing card.
+  await page.locator('.system-back').click();
+  await expect(page.locator('.system-nav')).toHaveCount(0);
+  await openMission(page, '好奇号', '好奇号');
+  await expect(page.locator('.surface-map')).toHaveAttribute('data-body', 'mars');
+});
+
+test('drills from the Earth–Moon 2D view into the Moon landing map and switches co-located assets', async ({ page }) => {
+  await page.goto('/?view=2d&frame=earthMoon');
+  await expect(page.locator('.view2d-canvas')).toBeVisible();
+  const list = page.locator('.mission-list');
+  if (await list.evaluate((el) => el.classList.contains('is-open'))) {
+    await page.locator('.topbar-actions').getByRole('button', { name: /关闭探测器列表/ }).click();
+  }
+  await expect(list).not.toHaveClass(/is-open/);
+  await page.getByRole('button', { name: '打开月球全球平面图' }).click();
+  await expect(page.locator('.surface-map')).toHaveAttribute('data-body', 'moon');
+  await expect(page.locator('.system-nav-title')).toHaveText('月面');
+  await expect(page.locator('.surface-pin')).toHaveCount(2);
+  await expect(page.locator('.surface-pin').filter({ hasText: '嫦娥三号' })).toBeVisible();
+  await expect(page.locator('.surface-pin').filter({ hasText: '嫦娥四号 / 玉兔二号' })).toBeVisible();
+
+  await page.locator('.surface-pin').filter({ hasText: '嫦娥三号' }).click();
+  await expect(page.locator('.surface-popover')).toContainText('嫦娥三号');
+  await expect(page.locator('.surface-popover')).toContainText('44.13°N · 19.50°W');
+  await expect(page.locator('.surface-popover')).toContainText('无行驶里程');
+  await expect(page.locator('.surface-popover').getByRole('button', { name: '进入地表' })).toHaveCount(0);
+
+  await page.locator('.surface-pin').filter({ hasText: '嫦娥四号 / 玉兔二号' }).click();
+  await expect(page.locator('.surface-popover')).toContainText('嫦娥四号');
+  await expect(page.locator('.surface-popover')).toContainText('45.44°S · 177.60°E');
+  await page.locator('.surface-popover').getByRole('button', { name: /玉兔二号/ }).click();
+  await expect(page.locator('.surface-popover')).toContainText('玉兔二号');
+  await expect(page.locator('.surface-popover')).toContainText('1.69 km');
+  await expect(page.locator('.surface-popover')).toContainText('截至 2025-12');
+
+  await page.locator('.system-back').click();
+  await expect(page.locator('.surface-map')).toHaveCount(0);
+  await expect(page.locator('.view2d-canvas')).toBeVisible();
+  await expect(page.locator('.system-nav-title')).toHaveText('地月系');
+});
+
+test('deep links to a surface mission or surface scene normalize to the Mars landing map', async ({ page }) => {
+  await page.goto('/?sel=change-3&view=2d');
+  await expect(page.locator('.surface-map')).toHaveAttribute('data-body', 'moon');
+  await expect(page.locator('.surface-popover')).toContainText('嫦娥三号');
+  await expect(page.locator('.detail-title')).toHaveText('嫦娥三号着陆器');
+  await expect(page.locator('.app')).toHaveClass(/has-detail/);
+
+  await page.goto('/?scene=curiosity');
+  await expect(page.locator('.surface-scene canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.surface-hud-title')).toHaveText('好奇号');
+  await page.getByRole('button', { name: '返回火星视图' }).click();
+  await expect(page.locator('.surface-map')).toHaveAttribute('data-body', 'mars');
+  await expect(page.locator('.surface-popover')).toContainText('好奇号');
 });
 
 test('shows approximate lunar missions in the Earth–Moon frame', async ({ page }) => {
@@ -655,29 +765,20 @@ test('opens the Earth–Moon frame, selects LRO, and renders it in 2D and 3D', a
   await expect(page.locator('.detail-title')).toHaveText('月球勘测轨道飞行器');
 });
 
-test('keeps moon models out of the solar view and switches to Earth–Moon on request', async ({ page }) => {
+test('routes LRO into the Earth–Moon frame with its 3D model available', async ({ page }) => {
   const modelRequests: string[] = [];
   page.on('request', (r) => {
     if (r.url().includes('/models/probes/')) modelRequests.push(r.url().split('/').pop() ?? r.url());
   });
   await page.goto('/?view=3d&sel=lro');
   await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app')).toHaveClass(/frame-earth-moon/);
+  await expect(page.locator('.view3d')).toHaveAttribute('data-earth-moon', 'true');
+  await expect(page.locator('.system-nav-title')).toHaveText('地月系');
   const marker = page.locator('.m3-probe.is-sel');
   await expect(marker).toHaveAttribute('title', 'LRO', { timeout: 15_000 });
   await expect(marker).not.toHaveClass(/has-model/);
   await expect(marker.locator('.m3-glyph')).toBeVisible();
-  await expect(page.locator('.view3d-controls button', { hasText: '近看' })).toBeDisabled();
-  const switchBtn = page.locator('.detail-model-btn');
-  await expect(switchBtn).toHaveText(/切到地月系看 3D 模型/);
-  await page.waitForTimeout(600);
-  expect(modelRequests).toEqual([]);
-
-  await switchBtn.click();
-  await expect(page.locator('.app')).toHaveClass(/frame-earth-moon/);
-  await expect(page.locator('.view3d')).toHaveAttribute('data-earth-moon', 'true');
-  await expect(page.locator('.m3-probe.is-sel')).toHaveAttribute('title', 'LRO', { timeout: 15_000 });
-  await expect(page.locator('.m3-probe.has-model')).toHaveCount(0);
-  await expect(page.locator('.m3-probe.is-sel .m3-glyph')).toBeVisible();
   await expect.poll(() => modelRequests).toEqual(['lro.glb']);
   await expect(page.locator('.view3d-controls button', { hasText: '近看' })).toBeEnabled();
   await expect(page.locator('.detail-model-btn')).toHaveText(/近看 3D 模型/);
@@ -926,6 +1027,14 @@ test('falls back to a clear message and 2D map when WebGL is unavailable', async
   await page.getByRole('button', { name: '切换到 2D 轨道图' }).click();
   await expect(page.locator('.app.view-2d')).toBeVisible();
   await expect(page.locator('.view2d-canvas')).toBeVisible();
+
+  // The Mars surface scene degrades to data + explanation without WebGL.
+  await page.goto(`${baseURL}/?scene=curiosity`);
+  await expect(page.locator('.surface-scene')).toHaveClass(/is-fallback/);
+  await expect(page.locator('.surface-hud-error')).toContainText('WebGL');
+  await expect(page.locator('.surface-hud-title')).toHaveText('好奇号');
+  await page.getByRole('button', { name: '返回火星视图' }).click();
+  await expect(page.locator('.surface-map')).toHaveAttribute('data-body', 'mars');
   await context.close();
 });
 
@@ -1123,6 +1232,28 @@ test.describe('mobile layout', () => {
     await expect.poll(() => textureRequests.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
     expect(textureRequests.every((name) => name.startsWith('1k_'))).toBe(true);
     expect(textureRequests.some((name) => /jupiter|saturn|pluto/.test(name))).toBe(false);
+  });
+
+  test('shows the Mars landing card in the detail sheet and opens the surface scene on a phone', async ({ page }) => {
+    await page.goto('/?view=2d&sel=curiosity');
+    await expect(page.locator('.surface-map')).toHaveAttribute('data-body', 'mars');
+    await expect(page.locator('.surface-popover')).toBeHidden();
+    await expect(page.locator('.detail-surface-card')).toContainText('38.07 km');
+    await expect(page.locator('.detail-surface-card')).toContainText('截至 2026-10-11');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await page.locator('.detail-panel .detail-model-btn').click();
+    await expect(page.locator('.surface-scene canvas')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.surface-hud-title')).toHaveText('好奇号');
+    await expect(page.locator('.surface-hud-metrics')).toContainText('38.07 km');
+    const sceneOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(sceneOverflow).toBeLessThanOrEqual(0);
+    expect(await page.locator('.surface-scene').evaluate((el) => el.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+
+    await page.getByRole('button', { name: '返回火星视图' }).click();
+    await expect(page.locator('.surface-map')).toBeVisible();
+    await expect(page.locator('.detail-panel')).toBeVisible();
   });
 
   test('opens and leaves a 3D model close-up from the detail sheet', async ({ page }) => {

@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { AU_KM, DAY_MS, distanceKmOfAU, sub } from '../../src/lib/astro';
 import { loadMissionCatalog } from '../../scripts/lib/catalog';
 import {
+  localTrackIndexSchema,
+  localTrackSchema,
   manifestSchema,
   snapshotSchema,
   trackIndexSchema,
@@ -113,6 +115,24 @@ describe('committed baseline data', () => {
     }
   });
 
+  it('ships fine planet-centred local tracks for short-period orbiters', () => {
+    const localIndex = localTrackIndexSchema.parse(
+      JSON.parse(fs.readFileSync(path.join(dataDir, 'tracks/local/index.json'), 'utf8')),
+    );
+    expect(localIndex.tracks.length).toBeGreaterThanOrEqual(6);
+    for (const entry of localIndex.tracks) {
+      const track = localTrackSchema.parse(
+        JSON.parse(fs.readFileSync(path.join(dataDir, 'tracks/local', `${entry.id}.json`), 'utf8')),
+      );
+      expect(track.points.length).toBe(entry.points);
+      expect(track.center).toBe(entry.center);
+      expect(track.points[0][0]).toBe(manifest.window.start);
+      expect(track.points[track.points.length - 1][0]).toBe(manifest.window.end);
+      expect(entry.stepMs).toBeLessThanOrEqual((entry.approx ? 45 : 20) * 60_000);
+      expect(track.points.every((p) => p.every(Number.isFinite))).toBe(true);
+    }
+  });
+
   it('labels approximate-orbit missions and makes their provenance explicit', () => {
     const approx = manifest.missions.filter((m) => m.orbitMode === 'approx');
     expect(approx.length).toBeGreaterThanOrEqual(25);
@@ -121,7 +141,7 @@ describe('committed baseline data', () => {
       expect(m.command, `${m.id} should not pretend to have a Horizons command`).toBeUndefined();
       expect(helioIndex.tracks.find((t) => t.id === m.id)?.approx).toBe(true);
     }
-    for (const id of ['imap', 'euclid', 'perseverance', 'tianwen-1', 'tianwen-2', 'chandrayaan-2', 'change-4', 'yutu-2', 'queqiao', 'aditya-l1', 'stereo-a', 'mmx', 'queqiao-2', 'chandrayaan-3-pm', 'capstone', 'change-5-orbiter', 'change-6-orbiter', 'tiandu-1', 'tiandu-2', 'dro-a', 'dro-b']) {
+    for (const id of ['imap', 'euclid', 'perseverance', 'tianwen-1', 'tianwen-2', 'chandrayaan-2', 'change-3', 'change-4', 'yutu-2', 'queqiao', 'aditya-l1', 'stereo-a', 'mmx', 'queqiao-2', 'chandrayaan-3-pm', 'capstone', 'change-5-orbiter', 'change-6-orbiter', 'tiandu-1', 'tiandu-2', 'dro-a', 'dro-b']) {
       expect(approx.some((m) => m.id === id), `missing approx mission ${id}`).toBe(true);
     }
   });

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { AU_KM, DAY_MS, DAY_S, len } from '../../src/lib/astro';
 import {
+  BODY_MU_KM3_S2,
   approxPositionAU,
   buildApproxSeries,
   keplerRelativeAU,
+  propagateTwoBodyKm,
   solveKepler,
+  twoBodyPeriodSec,
 } from '../../scripts/lib/approxOrbit';
 import type { ApproxOrbit } from '../../scripts/lib/catalog';
 import type { StateSeries } from '../../src/lib/schema';
@@ -91,5 +94,49 @@ describe('approximate orbit models', () => {
     const p = approxPositionAU(rel, times, bodies, 0);
     expect(p[0]).toBeCloseTo(0, 10);
     expect(p[1]).toBeCloseTo(0.5, 10);
+  });
+
+  it('propagates an elliptic two-body state to match the analytic Kepler orbit', () => {
+    const mu = BODY_MU_KM3_S2.mars;
+    const orbit: ApproxOrbit = {
+      model: 'kepler',
+      center: 'mars',
+      aKm: 32_300,
+      e: 0.887,
+      iDeg: 25,
+      raanDeg: 50,
+      argpDeg: 70,
+      m0Deg: 31.4, // close to periapsis, where the angular rate is highest
+      epoch: '2026-12-24T20:00:00Z',
+    };
+    const t0 = Date.parse(orbit.epoch);
+    const r0AU = keplerRelativeAU(orbit, t0);
+    const r0: [number, number, number] = [r0AU[0] * AU_KM, r0AU[1] * AU_KM, r0AU[2] * AU_KM];
+    // Central-difference velocity of the analytic orbit (1 s span).
+    const before = keplerRelativeAU(orbit, t0 - 500);
+    const after = keplerRelativeAU(orbit, t0 + 500);
+    const v0: [number, number, number] = [
+      ((after[0] - before[0]) * AU_KM) / 1,
+      ((after[1] - before[1]) * AU_KM) / 1,
+      ((after[2] - before[2]) * AU_KM) / 1,
+    ];
+    const period = twoBodyPeriodSec(r0, v0, mu);
+    expect(period).not.toBeNull();
+    expect(period! / 3600).toBeCloseTo(49, 0);
+    for (const dtSec of [600, 1800, 36000]) {
+      const prop = propagateTwoBodyKm(r0, v0, mu, dtSec)!;
+      const exact = keplerRelativeAU(orbit, t0 + dtSec * 1000);
+      expect(prop[0]).toBeCloseTo(exact[0] * AU_KM, 0);
+      expect(prop[1]).toBeCloseTo(exact[1] * AU_KM, 0);
+      expect(prop[2]).toBeCloseTo(exact[2] * AU_KM, 0);
+    }
+    // A full period returns to the starting point.
+    const full = propagateTwoBodyKm(r0, v0, mu, period!)!;
+    expect(Math.hypot(full[0] - r0[0], full[1] - r0[1], full[2] - r0[2])).toBeLessThan(0.5);
+    // Unbound (hyperbolic) states have no elliptic period or propagation.
+    const escape: [number, number, number] = [20_000, 0, 0];
+    const vEsc: [number, number, number] = [0, 20, 0];
+    expect(twoBodyPeriodSec(r0, vEsc, mu)).toBeNull();
+    expect(propagateTwoBodyKm(escape, vEsc, mu, 600)).toBeNull();
   });
 });

@@ -7,7 +7,7 @@ import {
   PROBE_LAYER,
   probeAimDirection,
   probeAttitudeQuaternion,
-  probeModelFor,
+  probeModelForOrbit,
   probeModelSupportsFrame,
   probeModelWorldSize,
   type ProbeModelAsset,
@@ -275,6 +275,9 @@ interface ProbeModelsProps {
   lite?: boolean;
   /** Reports the mission id whose model is on screen, or null while loading/failed/absent. */
   onReady: (missionId: string | null) => void;
+  /** Planet-system close-up: the probe is at the origin and lit by the planet→Sun vector. */
+  systemFocus?: boolean;
+  aimOverride?: [number, number, number];
 }
 
 /**
@@ -291,9 +294,11 @@ export default function ProbeModels({
   isolated = false,
   lite = false,
   onReady,
+  systemFocus = false,
+  aimOverride,
 }: ProbeModelsProps) {
   const missionId = item?.state.mission.id ?? null;
-  const spec = missionId ? probeModelFor(missionId) : null;
+  const spec = missionId ? probeModelForOrbit(missionId) : null;
   // Some models make sense only in one frame (lunar probes), so never fetch them elsewhere.
   const url = spec && probeModelSupportsFrame(spec, frame) ? spec.url : null;
   const [loaded, setLoaded] = useState<{ url: string; asset: PreparedAsset } | null>(null);
@@ -328,11 +333,15 @@ export default function ProbeModels({
   if (!isolated) return null;
 
   const position = toThree(item.display);
-  const aimDir = probeAimDirection(spec.aim, position, earthPosition, sunDirection, frame);
+  const aimDir =
+    aimOverride ??
+    probeAimDirection(spec.aim, position, earthPosition, sunDirection, systemFocus ? 'earthMoon' : frame);
   // Real direction toward the Sun for this probe: origin in the solar frame,
-  // the ephemeris Earth→Sun direction in the Earth–Moon frame.
-  const toSun =
-    frame === 'solar'
+  // the ephemeris Earth→Sun direction in the Earth–Moon frame, or the
+  // planet→Sun direction in a planet-system close-up.
+  const toSun = systemFocus
+    ? new THREE.Vector3(sunDirection[0], sunDirection[1], sunDirection[2])
+    : frame === 'solar'
       ? new THREE.Vector3(-position[0], -position[1], -position[2])
       : new THREE.Vector3(sunDirection[0], sunDirection[1], sunDirection[2]);
   if (toSun.lengthSq() < 1e-12) toSun.set(1, 0, 0);
@@ -340,7 +349,7 @@ export default function ProbeModels({
   const keyPos: [number, number, number] = [toSun.x * 5, toSun.y * 5, toSun.z * 5];
   const fillPos: [number, number, number] = [toSun.x * -4, toSun.y * -2 + 2, toSun.z * -4];
   const sunPos: [number, number, number] =
-    frame === 'solar'
+    frame === 'solar' && !systemFocus
       ? [0, 0, 0]
       : [toSun.x * fitRadius * 8, toSun.y * fitRadius * 8, toSun.z * fitRadius * 8];
   // Direction from the selected probe toward Earth powers the blue bounce card

@@ -8,7 +8,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AU_KM, DAY_MS, distanceKmOfAU, sub } from '../src/lib/astro';
+import { BODY_VISUALS } from '../src/lib/bodyVisuals';
 import {
+  localTrackIndexSchema,
+  localTrackSchema,
   manifestSchema,
   snapshotSchema,
   trackIndexSchema,
@@ -244,6 +247,122 @@ function main(): void {
     }
   }
 
+  // ---- planet-centred local tracks (fine cadence, used by the system views) ----
+  let localTrackCount = 0;
+  let localTrackPoints = 0;
+  let localTrackBytes = 0;
+  const localDir = path.join(dataDir, 'tracks', 'local');
+  const localIndexFile = path.join(localDir, 'index.json');
+  if (!fs.existsSync(localIndexFile)) {
+    issues.push('缺少局部轨迹索引：tracks/local/index.json（请运行 npm run data:local）');
+  } else {
+    const localIndex = localTrackIndexSchema.parse(JSON.parse(fs.readFileSync(localIndexFile, 'utf8')));
+    const localIds = new Set<string>();
+    const frameIndex = new Map(times.map((t, i) => [t, i] as const));
+    for (const entry of localIndex.tracks) {
+      if (localIds.has(entry.id)) issues.push(`局部轨迹索引重复：${entry.id}`);
+      localIds.add(entry.id);
+      if (!missionIds.has(entry.id)) issues.push(`局部轨迹索引包含未知任务：${entry.id}`);
+      if (entry.center === 'earth' || entry.center === 'sun' || !BODY_VISUALS[entry.center]) {
+        issues.push(`局部轨迹中心天体无效：${entry.id} → ${entry.center}`);
+      }
+      const file = path.join(localDir, `${entry.id}.json`);
+      if (!fs.existsSync(file)) {
+        issues.push(`缺少局部轨迹文件：tracks/local/${entry.id}.json`);
+        continue;
+      }
+      try {
+        const track = localTrackSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8')));
+        localTrackBytes += fs.statSync(file).size;
+        if (track.id !== entry.id || track.center !== entry.center) issues.push(`局部轨迹 id/中心与索引不一致：${entry.id}`);
+        if (track.points.length !== entry.points) issues.push(`局部轨迹点数与索引不一致：${entry.id}`);
+        if (track.points[0]?.[0] !== entry.start || track.points[track.points.length - 1]?.[0] !== entry.end) {
+          issues.push(`局部轨迹起止时间与索引不一致：${entry.id}`);
+        }
+        if (track.points[0]?.[0] !== window.start || track.points[track.points.length - 1]?.[0] !== window.end) {
+          issues.push(`局部轨迹应覆盖整个快照窗口：${entry.id}`);
+        }
+        const mission = missionById.get(entry.id);
+        if (mission?.orbitMode === 'approx' && track.approx !== true) {
+          issues.push(`近似轨道任务的局部轨迹未标记 approx：${entry.id}`);
+        }
+        if (mission?.orbitMode !== 'approx' && track.approx === true) {
+          issues.push(`非近似任务的局部轨迹不应标记 approx：${entry.id}`);
+        }
+        const body = BODY_VISUALS[track.center];
+        const bodyRadiusKm = body?.radiusKm ?? 0;
+        const bodySeries = snapshot.bodies[track.center];
+        let minChordKm = Infinity;
+        let monotonic = true;
+        for (let i = 0; i < track.points.length; i++) {
+          const p = track.points[i];
+          if (![p[0], p[1], p[2], p[3]].every(Number.isFinite)) {
+            issues.push(`局部轨迹含非有限数值：${entry.id} 第 ${i} 点`);
+            break;
+          }
+          if (i > 0) {
+            if (!(p[0] > track.points[i - 1][0])) {
+              issues.push(`局部轨迹时间不是单调递增：${entry.id} 第 ${i} 点`);
+              monotonic = false;
+              break;
+            }
+            if (p[0] - track.points[i - 1][0] > entry.stepMs + 1) {
+              issues.push(`局部轨迹采样间隔超过索引 stepMs：${entry.id} 第 ${i} 点`);
+              monotonic = false;
+              break;
+            }
+            // The polyline chord must stay outside the body sphere (no surface cuts).
+            const a = track.points[i - 1];
+            const ab = [p[1] - a[1], p[2] - a[2], p[3] - a[3]];
+            const denom = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+            const u = denom > 0 ? Math.max(0, Math.min(1, -(a[1] * ab[0] + a[2] * ab[1] + a[3] * ab[2]) / denom)) : 0;
+            const chordKm = Math.hypot(a[1] + u * ab[0], a[2] + u * ab[1], a[3] + u * ab[2]);
+            if (chordKm < minChordKm) minChordKm = chordKm;
+          }
+        }
+        if (monotonic && bodyRadiusKm > 0 && minChordKm < bodyRadiusKm) {
+          issues.push(
+            `局部轨迹折线切入天体表面：${entry.id}（最小 ${Math.round(minChordKm)} km < ${Math.round(bodyRadiusKm)} km）`,
+          );
+        }
+        // Spot-check that 6h sample points land on the snapshot's body-relative state.
+        const probeSeries = snapshot.probes[entry.id];
+        if (bodySeries && probeSeries) {
+          let maxNodeErr = 0;
+          let nodeCount = 0;
+          for (const p of track.points) {
+            const gi = frameIndex.get(p[0]);
+            if (gi === undefined) continue;
+            const pi = gi - probeSeries.startIndex;
+            const bi = gi - bodySeries.startIndex;
+            if (pi < 0 || bi < 0) continue;
+            const po = pi * 6;
+            const bo = bi * 6;
+            const dx = (probeSeries.states[po] - bodySeries.states[bo]) * AU_KM;
+            const dy = (probeSeries.states[po + 1] - bodySeries.states[bo + 1]) * AU_KM;
+            const dz = (probeSeries.states[po + 2] - bodySeries.states[bo + 2]) * AU_KM;
+            const err = Math.hypot(p[1] - dx, p[2] - dy, p[3] - dz);
+            if (err > maxNodeErr) maxNodeErr = err;
+            nodeCount++;
+          }
+          if (nodeCount > 0 && maxNodeErr > 5) {
+            issues.push(`局部轨迹与快照节点偏差过大：${entry.id}（最大 ${maxNodeErr.toFixed(1)} km）`);
+          }
+        }
+        localTrackCount++;
+        localTrackPoints += track.points.length;
+      } catch (e) {
+        issues.push(`局部轨迹 ${entry.id} 解析失败：${(e as Error).message.slice(0, 160)}`);
+      }
+    }
+    for (const file of fs.readdirSync(localDir)) {
+      if (!file.endsWith('.json') || file === 'index.json') continue;
+      if (!localIds.has(file.replace(/\.json$/, ''))) {
+        warnings.push(`未计入索引的局部轨迹文件：tracks/local/${file}`);
+      }
+    }
+  }
+
   const snapshotFile = path.join(dataDir, 'snapshot.json');
   console.log('Deep Space Tracking & Records · 数据校验');
   console.log(`  生成时间      ${new Date(nowMs).toISOString()}`);
@@ -254,6 +373,7 @@ function main(): void {
     console.log(`  日地距离      ${(minEs / AU_KM).toFixed(4)} – ${(maxEs / AU_KM).toFixed(4)} AU`);
   }
   console.log(`  快照 / 轨迹   snapshot ${formatBytes(fs.statSync(snapshotFile).size)}；${index.tracks.length} 条日心轨迹，${totalPoints} 点，${formatBytes(totalTrackBytes)}；${geoIndex.tracks.length} 条地心轨迹，${geoPoints} 点`);
+  console.log(`  局部轨迹      ${localTrackCount} 条环行星精细轨迹，${localTrackPoints} 点，${formatBytes(localTrackBytes)}`);
   for (const w of warnings) console.log(`  ! ${w}`);
   for (const l of limitedCoverage) console.log(`  i 覆盖有限：${l}`);
   if (issues.length) {

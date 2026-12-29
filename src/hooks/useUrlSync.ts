@@ -10,6 +10,8 @@ interface UrlSlice {
   bodyFilter: AppState['bodyFilter'];
   systemId: AppState['systemId'];
   moonId: AppState['moonId'];
+  mapBodyId: AppState['mapBodyId'];
+  sceneMissionId: AppState['sceneMissionId'];
   selectedId: string | null;
   category: AppState['category'];
   query: string;
@@ -30,6 +32,8 @@ function slice(s: AppState): UrlSlice {
     bodyFilter: s.bodyFilter,
     systemId: s.systemId,
     moonId: s.moonId,
+    mapBodyId: s.mapBodyId,
+    sceneMissionId: s.sceneMissionId,
     selectedId: s.selectedId,
     category: s.category,
     query: s.query,
@@ -51,6 +55,8 @@ function sameSlice(a: UrlSlice, b: UrlSlice): boolean {
     a.bodyFilter === b.bodyFilter &&
     a.systemId === b.systemId &&
     a.moonId === b.moonId &&
+    a.mapBodyId === b.mapBodyId &&
+    a.sceneMissionId === b.sceneMissionId &&
     a.selectedId === b.selectedId &&
     a.category === b.category &&
     a.query === b.query &&
@@ -72,6 +78,8 @@ export function buildShareUrl(s: AppState): string {
   if (s.bodyFilter) sp.set('body', s.bodyFilter);
   if (s.systemId) sp.set('system', s.systemId);
   if (s.moonId) sp.set('moon', s.moonId);
+  if (s.mapBodyId) sp.set('map', s.mapBodyId);
+  if (s.sceneMissionId) sp.set('scene', s.sceneMissionId);
   if (s.selectedId) sp.set('sel', s.selectedId);
   if (s.category !== 'all') sp.set('cat', s.category);
   if (s.query.trim()) sp.set('q', s.query.trim());

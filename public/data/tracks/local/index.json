@@ -1,0 +1,54 @@
+{
+  "updatedAt": "2026-12-29T04:39:23.053Z",
+  "tracks": [
+    {
+      "id": "mro",
+      "center": "mars",
+      "points": 12745,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "stepMs": 300000
+    },
+    {
+      "id": "mars-express",
+      "center": "mars",
+      "points": 12745,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "stepMs": 300000
+    },
+    {
+      "id": "tgo",
+      "center": "mars",
+      "points": 12745,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "stepMs": 300000
+    },
+    {
+      "id": "emm",
+      "center": "mars",
+      "points": 3187,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "stepMs": 1200000
+    },
+    {
+      "id": "bepicolombo",
+      "center": "mercury",
+      "points": 12745,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "stepMs": 300000
+    },
+    {
+      "id": "tianwen-1",
+      "center": "mars",
+      "points": 3066,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "stepMs": 2325603,
+      "approx": true
+    }
+  ]
+}

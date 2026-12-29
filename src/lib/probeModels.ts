@@ -47,6 +47,8 @@ export interface ProbeModelSpec {
   closeup: number;
   /** Views in which the model replaces the glyph (default: both). */
   frames?: FrameKind[];
+  /** Surface rovers render only in their dedicated surface scene, never in orbit. */
+  surfaceOnly?: boolean;
 }
 
 /** Render layer used for probes so they stay in front of the exaggerated planets. */
@@ -96,6 +98,7 @@ function model(
     closeup: number;
     spin?: number;
     frames?: FrameKind[];
+    surfaceOnly?: boolean;
   },
 ): ProbeModelSpec {
   return { asset, url: `/models/probes/${MODEL_FILES[asset]}`, ...opts };
@@ -133,10 +136,10 @@ export const PROBE_MODELS: Readonly<Record<string, ProbeModelSpec>> = {
     size: 0.04, bounds: 0.98, aim: 'sun', showcase: [0.4, 0.35, 0.85], closeup: 0.95,
   }),
   perseverance: model('perseverance', {
-    size: 0.034, bounds: 0.943, aim: 'sun', showcase: [0.55, 0.35, 0.76], closeup: 0.92,
+    size: 0.034, bounds: 0.943, aim: 'sun', showcase: [0.55, 0.35, 0.76], closeup: 0.92, surfaceOnly: true,
   }),
   curiosity: model('curiosity', {
-    size: 0.034, bounds: 0.939, aim: 'sun', showcase: [0.55, 0.35, 0.76], closeup: 0.92,
+    size: 0.034, bounds: 0.939, aim: 'sun', showcase: [0.55, 0.35, 0.76], closeup: 0.92, surfaceOnly: true,
   }),
   mro: model('mro', {
     size: 0.04, bounds: 1.04, aim: 'earth', showcase: [0.45, 0.35, 0.82], closeup: 0.9,
@@ -177,6 +180,12 @@ const EMPHASIS_SCALE: Record<ProbeEmphasis, number> = {
 
 export function probeModelFor(missionId: string): ProbeModelSpec | null {
   return PROBE_MODELS[missionId] ?? null;
+}
+
+/** Orbit / orbit-close-up lookup: excludes surface-only rover models. */
+export function probeModelForOrbit(missionId: string): ProbeModelSpec | null {
+  const spec = PROBE_MODELS[missionId];
+  return spec && !spec.surfaceOnly ? spec : null;
 }
 
 /** World-space diameter (scene units) for a model normalised to RMS diameter 1. */

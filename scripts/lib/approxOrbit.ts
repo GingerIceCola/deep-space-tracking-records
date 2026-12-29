@@ -131,6 +131,78 @@ export function approxPositionAU(
   }
 }
 
+function vsub(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+function vscale(a: Vec3, s: number): Vec3 {
+  return [a[0] * s, a[1] * s, a[2] * s];
+}
+
+function vdot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function vcross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function vlen(a: Vec3): number {
+  return Math.hypot(a[0], a[1], a[2]);
+}
+
+/** Semi-major axis (km) from a relative state; null when the orbit is unbound. */
+export function twoBodySemiMajorAxisKm(r: Vec3, v: Vec3, mu: number): number | null {
+  const rMag = vlen(r);
+  if (!(rMag > 0) || !(mu > 0)) return null;
+  const energy = vdot(v, v) / 2 - mu / rMag;
+  if (!(energy < 0)) return null;
+  return -mu / (2 * energy);
+}
+
+/** Two-body orbital period (seconds) for an elliptic orbit; null when unbound. */
+export function twoBodyPeriodSec(r: Vec3, v: Vec3, mu: number): number | null {
+  const a = twoBodySemiMajorAxisKm(r, v, mu);
+  if (a === null) return null;
+  return 2 * Math.PI * Math.sqrt((a * a * a) / mu);
+}
+
+/**
+ * Propagates an elliptic two-body state (km, km/s, μ km³/s²) by dt seconds.
+ * Uses the perifocal basis and Kepler's equation so repeated revolutions stay
+ * accurate; returns null for unbound/degenerate states.
+ */
+export function propagateTwoBodyKm(r0: Vec3, v0: Vec3, mu: number, dtSec: number): Vec3 | null {
+  const rMag = vlen(r0);
+  if (!(rMag > 0) || !(mu > 0)) return null;
+  const a = twoBodySemiMajorAxisKm(r0, v0, mu);
+  if (a === null) return null;
+  const h = vcross(r0, v0);
+  const hMag = vlen(h);
+  if (!(hMag > 1e-9)) return null;
+  const hHat = vscale(h, 1 / hMag);
+  const eVec = vsub(vscale(vcross(v0, h), 1 / mu), vscale(r0, 1 / rMag));
+  let e = vlen(eVec);
+  let P: Vec3;
+  if (e > 1e-9) {
+    P = vscale(eVec, 1 / e);
+  } else {
+    e = 0;
+    P = vscale(r0, 1 / rMag);
+  }
+  const Q = vcross(hHat, P);
+  const b = a * Math.sqrt(Math.max(0, 1 - e * e));
+  const cosE0 = Math.min(1, Math.max(-1, vdot(r0, P) / a + e));
+  const sinE0 = b > 0 ? vdot(r0, Q) / b : 0;
+  const E0 = Math.atan2(sinE0, cosE0);
+  const M0 = E0 - e * Math.sin(E0);
+  const n = Math.sqrt(mu / (a * a * a));
+  const E = solveKepler(M0 + n * dtSec, e);
+  const x = a * (Math.cos(E) - e);
+  const y = b * Math.sin(E);
+  return [x * P[0] + y * Q[0], x * P[1] + y * Q[1], x * P[2] + y * Q[2]];
+}
+
 /** Full-window state series (heliocentric AU + AU/day) for an approximate probe. */
 export function buildApproxSeries(
   orbit: ApproxOrbit,

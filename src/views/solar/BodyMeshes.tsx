@@ -11,14 +11,17 @@ import {
 } from '../../lib/bodyVisuals';
 import {
   cloudAlphaRgba,
+  lumaRoughnessRgba,
   luminanceFromRgba,
   normalRgbaFromLuma,
   oceanRoughnessRgba,
 } from '../../lib/planetMaps';
 import type { FrameKind, PresetKind, SizeMode } from '../../lib/scene';
+import { SATELLITE_BY_ID, satelliteAngleRad } from '../../lib/satellites';
+import { satelliteTextureSet } from '../../lib/satelliteTextures';
 import { textureVariant, useCompactTextures, useImages } from '../../lib/textures';
 
-const INNER_IDS = ['sun', 'mercury', 'venus', 'earth', 'mars'];
+const INNER_IDS = ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars'];
 const FULL_IDS = [...INNER_IDS, 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
 
 /**
@@ -26,6 +29,9 @@ const FULL_IDS = [...INNER_IDS, 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto
  * diffuse = albedo × intensity / π, so ~2.9 lands just under full white.
  */
 export const SUN_KEY_LIGHT = 2.9;
+/** Shared ambient / rim-fill calibration so every 3D frame shows the same terminator. */
+export const BODY_AMBIENT_INTENSITY = 0.12;
+export const BODY_FILL_INTENSITY = 0.14;
 
 /** Texture set needed for the current frame (and never the whole catalog by default). */
 export function textureIdsForFrame(frame: FrameKind, preset: PresetKind, isolated: boolean): string[] {
@@ -45,7 +51,7 @@ function solarTextureEntries(ids: string[], compact: boolean): TextureEntry[] {
   for (const id of ids) {
     const v = BODY_VISUALS[id];
     if (!v) continue;
-    for (const u of [v.texture, v.clouds, v.ring?.texture]) {
+    for (const u of [v.texture, v.clouds, v.nightMap, v.ring?.texture]) {
       if (u) out.set(u, textureVariant(u, compact));
     }
   }
@@ -90,22 +96,29 @@ function deriveDetails(
   img: HTMLImageElement,
   compact: boolean,
   anisotropy: number,
+  detailWidth = 512,
 ): PlanetDetailMaps {
   const visual = BODY_VISUALS[id];
   if (!visual) return {};
   const out: PlanetDetailMaps = {};
-  const w = compact ? 256 : 512;
+  const w = compact ? Math.min(detailWidth, 512) : detailWidth;
   const h = w / 2;
   try {
     const rgba = readAlbedoPixels(img, w, h);
     if (!rgba) return out;
-    if (visual.relief && visual.relief > 0) {
-      const luma = luminanceFromRgba(rgba, w, h);
-      const normal = normalRgbaFromLuma(luma, w, h, visual.relief);
+    const hasRelief = !!visual.relief && visual.relief > 0;
+    const hasLumaRough = id !== 'earth' && !!visual.albedoRoughness;
+    const luma = hasRelief || hasLumaRough ? luminanceFromRgba(rgba, w, h) : null;
+    if (hasRelief && luma) {
+      const normal = normalRgbaFromLuma(luma, w, h, visual.relief!);
       out.normalMap = uploadDetailMap(normal, w, h, anisotropy);
     }
     if (id === 'earth') {
       const rough = oceanRoughnessRgba(rgba, w, h);
+      out.roughnessMap = uploadDetailMap(rough, w, h, anisotropy);
+    } else if (hasLumaRough && luma && visual.albedoRoughness) {
+      const [darkRough, brightRough] = visual.albedoRoughness;
+      const rough = lumaRoughnessRgba(luma, w, h, darkRough, brightRough);
       out.roughnessMap = uploadDetailMap(rough, w, h, anisotropy);
     }
   } catch {
@@ -131,7 +144,7 @@ function deriveCloudMap(img: HTMLImageElement, compact: boolean, anisotropy: num
  * Builds Three.js textures from the shared, locally bundled images, plus
  * lightweight normal/roughness detail maps derived from the same pixels.
  */
-export function useSolarTextures(ids: string[], detailed = true): {
+export function useSolarTextures(ids: string[], detailed = true, detailWidth = 512): {
   textures: Record<string, THREE.Texture>;
   details: Record<string, PlanetDetailMaps>;
   ready: boolean;
@@ -173,15 +186,15 @@ export function useSolarTextures(ids: string[], detailed = true): {
         }
       }
       // Software WebGL (headless CI, GPU-less machines) skips costly derived maps.
-      if (detailed && ((v.relief && v.relief > 0) || id === 'earth')) {
+      if (detailed && ((v.relief && v.relief > 0) || id === 'earth') && v.texture) {
         const img = images[textureVariant(v.texture, compact)];
-        if (img) Object.assign(detail, deriveDetails(id, img, compact, maxAnisotropy));
+        if (img) Object.assign(detail, deriveDetails(id, img, compact, maxAnisotropy, detailWidth));
       }
       if (detail.cloudMap || detail.normalMap || detail.roughnessMap) map[id] = detail;
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, idsKey, compact, maxAnisotropy, detailed]);
+  }, [version, idsKey, compact, maxAnisotropy, detailed, detailWidth]);
 
   useEffect(
     () => () => {
@@ -260,7 +273,7 @@ const ATMO_FRAG = /* glsl */ `
   }
 `;
 
-function Atmosphere({
+export function Atmosphere({
   config,
   radius,
   sunDir,
@@ -449,11 +462,11 @@ export function PlanetBody({
 }: PlanetBodyProps) {
   const map = forceFallback ? undefined : textures[visual.texture];
   const cloudMap = forceFallback ? undefined : detail?.cloudMap;
+  const nightMap = forceFallback ? undefined : visual.nightMap ? textures[visual.nightMap] : undefined;
   const ring = visual.ring;
   const ringMap = forceFallback || !ring ? undefined : textures[ring.texture];
   const spin = spinAngle(visual, timeMs);
-  const isEarth = visual.id === 'earth';
-  const hasRoughnessMap = isEarth && !!detail?.roughnessMap;
+  const hasRoughnessMap = !!detail?.roughnessMap;
   const sphereW = lite ? 32 : 96;
   const sphereH = lite ? 24 : 64;
 
@@ -502,6 +515,21 @@ export function PlanetBody({
               metalness={0}
             />
           )}
+        </mesh>
+      )}
+
+      {nightMap && (
+        <mesh rotation={[0, spin, 0]}>
+          <sphereGeometry args={[radius * 1.004, lite ? 32 : 64, lite ? 24 : 48]} />
+          <meshBasicMaterial
+            map={nightMap}
+            color="#ffe2b8"
+            transparent
+            opacity={0.9}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            toneMapped={false}
+          />
         </mesh>
       )}
 
@@ -660,28 +688,78 @@ interface SolarProps {
   lite?: boolean;
 }
 
-/** Small lit sphere for a natural satellite (flat shaded fallback colour). */
+const overviewTextureCache = new Map<string, THREE.Texture>();
+
+/**
+ * Low-resolution procedural albedo (or the real bundled map when already
+ * loaded) for satellites in the solar-system overview. Keeps first-load bytes
+ * small while removing the flat-colour dots of the old overview.
+ */
+function satelliteOverviewTexture(
+  id: string,
+  textures: Record<string, THREE.Texture>,
+): THREE.Texture | null {
+  const visual = BODY_VISUALS[id];
+  if (!visual) return null;
+  if (visual.texture && textures[visual.texture]) return textures[visual.texture];
+  const cached = overviewTextureCache.get(id);
+  if (cached) return cached;
+  const set = satelliteTextureSet(id, 'low');
+  if (!set) return null;
+  const tex = new THREE.CanvasTexture(set.albedo);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  overviewTextureCache.set(id, tex);
+  return tex;
+}
+
+/** Small lit, textured sphere for a natural satellite in the solar overview. */
 function SatelliteMesh({
+  id,
   position,
   radius,
-  color,
+  timeMs,
+  textures,
   lite = false,
 }: {
+  id: string;
   position: [number, number, number];
   radius: number;
-  color: string;
+  timeMs: number;
+  textures: Record<string, THREE.Texture>;
   lite?: boolean;
 }) {
   if (!(radius > 0)) return null;
+  const visual = BODY_VISUALS[id];
+  const def = SATELLITE_BY_ID[id];
+  const map = satelliteOverviewTexture(id, textures);
+  const spin = def
+    ? satelliteAngleRad(def, timeMs) + ((visual?.lonOffsetDeg ?? 0) * Math.PI) / 180
+    : 0;
+  const shape = visual?.shape ?? [1, 1, 1];
   return (
-    <mesh position={position}>
-      <sphereGeometry args={[radius, lite ? 10 : 20, lite ? 8 : 14]} />
-      {lite ? (
-        <meshLambertMaterial color={color} />
-      ) : (
-        <meshStandardMaterial color={color} roughness={0.94} metalness={0} />
-      )}
-    </mesh>
+    <group position={position} rotation={[0, spin, 0]} scale={shape}>
+      <mesh>
+        <sphereGeometry args={[radius, lite ? 10 : 20, lite ? 8 : 14]} />
+        {map ? (
+          lite ? (
+            <meshLambertMaterial map={map} />
+          ) : (
+            <meshStandardMaterial map={map} roughness={visual?.roughness ?? 0.94} metalness={0} />
+          )
+        ) : lite ? (
+          <meshLambertMaterial color={visual?.fallback ?? '#a8a8a2'} />
+        ) : (
+          <meshStandardMaterial
+            color={visual?.fallback ?? '#a8a8a2'}
+            roughness={visual?.roughness ?? 0.94}
+            metalness={0}
+          />
+        )}
+      </mesh>
+    </group>
   );
 }
 
@@ -701,11 +779,11 @@ export function SolarBodies({
     <>
       {/* The Sun is the only key light; a trace of cool ambient keeps the night
           side from crushing to pure black while the terminator stays crisp. */}
-      <ambientLight intensity={0.14} color="#b8c6d8" />
+      <ambientLight intensity={BODY_AMBIENT_INTENSITY} color="#b8c6d8" />
       <pointLight position={[0, 0, 0]} intensity={SUN_KEY_LIGHT} decay={0} color="#fff3df" />
       <directionalLight
         position={[fitRadius * 4.4, fitRadius * 5.8, fitRadius * 7.6]}
-        intensity={0.11}
+        intensity={BODY_FILL_INTENSITY}
         color="#c8d6e6"
       />
       {bodies.map((b) => {
@@ -747,9 +825,11 @@ export function SolarBodies({
       {satellites.map((sat) => (
         <SatelliteMesh
           key={sat.id}
+          id={sat.id}
           position={sat.position}
           radius={sat.radius}
-          color={BODY_VISUALS[sat.id]?.fallback ?? '#a8a8a2'}
+          timeMs={timeMs}
+          textures={textures}
           lite={lite}
         />
       ))}
@@ -786,11 +866,11 @@ export function EarthMoonBodies({
   const lz = sunDir[2] * fitRadius * 8;
   return (
     <>
-      <ambientLight intensity={0.11} color="#b8c6d8" />
+      <ambientLight intensity={BODY_AMBIENT_INTENSITY} color="#b8c6d8" />
       <directionalLight position={[lx, ly, lz]} intensity={SUN_KEY_LIGHT} color="#fff3df" />
       <directionalLight
         position={[fitRadius * 4.4, fitRadius * 5.8, fitRadius * 7.6]}
-        intensity={0.11}
+        intensity={BODY_FILL_INTENSITY}
         color="#c8d6e6"
       />
       <PlanetMesh
