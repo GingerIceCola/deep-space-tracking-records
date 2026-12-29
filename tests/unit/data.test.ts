@@ -101,8 +101,15 @@ describe('committed baseline data', () => {
       expect(track.points.length).toBe(entry.points);
       const last = track.points[track.points.length - 1];
       const r = Math.hypot(last[1], last[2], last[3]);
-      expect(r).toBeGreaterThan(340_000);
-      expect(r).toBeLessThan(approxIds.has(entry.id) ? 600_000 : 430_000);
+      if (approxIds.has(entry.id)) {
+        // Approximate lunar orbits (e.g. CAPSTONE's NRHO) can swing far from the Moon and
+        // fall below the Moon's own perigee distance from Earth at some orbital phases.
+        expect(r).toBeGreaterThan(200_000);
+        expect(r).toBeLessThan(600_000);
+      } else {
+        expect(r).toBeGreaterThan(340_000);
+        expect(r).toBeLessThan(430_000);
+      }
     }
   });
 
