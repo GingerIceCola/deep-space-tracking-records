@@ -1058,10 +1058,16 @@ test('clicks a dense 2D cluster to zoom in until its probes separate', async ({ 
   await page.goto('/');
   const canvas = page.locator('.view2d-canvas');
   await expect.poll(async () => ((await canvas.getAttribute('data-clusters')) ?? '').trim().length).toBeGreaterThan(0);
+  // Let the initial inspector safe-shift animation and first sprite bakes settle;
+  // cluster coordinates move with that animation and a click at a stale point
+  // can land on the nearby planet instead of the badge.
+  await page.waitForTimeout(900);
+  const clusters = ((await canvas.getAttribute('data-clusters')) ?? '').trim();
+  expect(clusters.length).toBeGreaterThan(0);
   const zoomK = () =>
     canvas.evaluate((c) => ((c as unknown as { __zoom?: { k: number } }).__zoom?.k ?? 1));
   await expect.poll(zoomK).toBeCloseTo(1, 5);
-  const first = (await canvas.getAttribute('data-clusters'))!.trim().split(/\s+/)[0].split(',').map(Number);
+  const first = clusters.split(/\s+/)[0].split(',').map(Number);
   await canvas.click({ position: { x: first[0], y: first[1] } });
   await expect.poll(zoomK).toBeGreaterThan(2);
   await expect(page.locator('.detail-panel')).toHaveCount(0);
