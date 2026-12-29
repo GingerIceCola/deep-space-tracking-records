@@ -16,6 +16,7 @@ const baselineSnapshot = JSON.parse(
 };
 const TOTAL_MISSIONS = baseline.missions.length;
 const MARS_MISSIONS = baseline.missions.filter((m) => m.category === 'mars').length;
+const MOON_MISSIONS = baseline.missions.filter((m) => m.category === 'moon').length;
 
 const DATE_TIME = /20\d{2}\.\d{2}\.\d{2} \d{2}:\d{2}/;
 
@@ -66,6 +67,27 @@ async function openMission(page: Page, query: string, name: string) {
   const row = page.locator('.mission-row').filter({ hasText: name });
   await expect(row).toHaveCount(1);
   await row.click();
+}
+
+async function anchorPoint(page: Page, selector: string) {
+  const loc = page.locator(selector).first();
+  await expect(loc).toHaveCount(1);
+  return loc.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+}
+
+/** Clicks the projected planet body in 3D (not its label). */
+async function clickBody(page: Page, id: string) {
+  const p = await anchorPoint(page, `.mk-anchor[data-body-id="${id}"]`);
+  await page.mouse.click(p.x, p.y);
+}
+
+/** Clicks a moon body inside the planet-system overlay. */
+async function clickMoon(page: Page, id: string) {
+  const p = await anchorPoint(page, `.system-overlay .mk-anchor[data-moon-id="${id}"]`);
+  await page.mouse.click(p.x, p.y);
 }
 
 test('loads the 2D map with the DSTR wordmark, open mission index, full-bleed canvas and live time', async ({ page }) => {
@@ -188,8 +210,8 @@ test('selects a probe, shows a compact summary, keeps state across 2D/3D, and lo
   await expect(page.locator('.app.view-3d')).toBeVisible();
   await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.m3-probe.is-sel')).toHaveAttribute('title', '旅行者1号', { timeout: 15_000 });
-  await expect(page.locator('.m3-probe.is-sel.has-model')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.m3-probe.is-sel .m3-glyph')).toHaveCount(0);
+  await expect(page.locator('.m3-probe.is-sel .m3-glyph')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.m3-probe.has-model')).toHaveCount(0);
   const follow = page.locator('.view3d-controls button', { hasText: '跟随' });
   await expect(follow).toBeEnabled();
   await follow.click();
@@ -271,6 +293,14 @@ test('view options popover controls scale, tracks and labels, and closes with Es
   await expect(panel.getByRole('button', { name: '真实', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(/scale=true/);
   await expect(page.locator('.scene-options-btn')).toHaveClass(/has-indicator/);
+
+  const sizeGroup = panel.getByRole('group', { name: '星球大小' });
+  await expect(sizeGroup.getByRole('button', { name: '视觉' })).toHaveAttribute('aria-pressed', 'true');
+  await sizeGroup.getByRole('button', { name: '真实大小' }).click();
+  await expect(sizeGroup.getByRole('button', { name: '真实大小' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/size=real/);
+  await expect(panel).toContainText('真实大小下行星极小');
+
   // Labels stay in the DOM for selection announcements, but every one is hidden.
   await expect
     .poll(() =>
@@ -288,6 +318,138 @@ test('view options popover controls scale, tracks and labels, and closes with Es
   await expect(page.getByRole('dialog', { name: '视图选项' })).toBeVisible();
   await page.locator('.map-frame').click({ position: { x: 1050, y: 320 } });
   await expect(page.getByRole('dialog', { name: '视图选项' })).toHaveCount(0);
+});
+
+test('planet size mode is shared between 2D and 3D and restored from the URL', async ({ page }) => {
+  await page.goto('/?view=3d&size=real');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.scene-options-btn')).toHaveClass(/has-indicator/);
+  await page.getByRole('button', { name: '视图选项' }).click();
+  const panel = page.getByRole('dialog', { name: '视图选项' });
+  const sizeGroup = panel.getByRole('group', { name: '星球大小' });
+  await expect(sizeGroup.getByRole('button', { name: '真实大小' })).toHaveAttribute('aria-pressed', 'true');
+  await sizeGroup.getByRole('button', { name: '视觉' }).click();
+  await expect(page).not.toHaveURL(/size=/);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '2D 轨道图', exact: true }).click();
+  await expect(page.locator('.view2d-canvas')).toBeVisible();
+  await page.getByRole('button', { name: '视图选项' }).click();
+  const panel2 = page.getByRole('dialog', { name: '视图选项' });
+  const sizeGroup2 = panel2.getByRole('group', { name: '星球大小' });
+  await expect(sizeGroup2.getByRole('button', { name: '视觉' })).toHaveAttribute('aria-pressed', 'true');
+  await sizeGroup2.getByRole('button', { name: '真实大小' }).click();
+  await expect(page).toHaveURL(/size=real/);
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(page.locator('.view2d-canvas')).toBeVisible();
+  await page.getByRole('button', { name: '视图选项' }).click();
+  await expect(
+    page
+      .getByRole('dialog', { name: '视图选项' })
+      .getByRole('group', { name: '星球大小' })
+      .getByRole('button', { name: '真实大小' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('clicking a planet body enters its system, filters missions, and returns', async ({ page }) => {
+  await page.goto('/?view=3d');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(1100);
+  await clickBody(page, 'jupiter');
+  await expect(page).toHaveURL(/body=jupiter/);
+  await expect(page).toHaveURL(/system=jupiter/);
+  await expect(page.locator('.view3d')).toHaveAttribute('data-system', 'jupiter');
+  await expect(page.locator('.system-nav')).toContainText('木星');
+  await expect(page.locator('.system-overlay .mk-anchor')).toHaveCount(4);
+  await expect(page.locator('.body-filter-chip')).toContainText('行星系 · 木星');
+  const names = await page.locator('.mission-row .row-name').allTextContents();
+  expect(names).toContain('朱诺号');
+  expect(names).toContain('欧罗巴快船');
+  expect(names).toHaveLength(4);
+  expect(names).not.toContain('旅行者1号');
+
+  await expect(page.locator('.system-back')).toHaveAttribute('aria-label', '返回太阳系');
+  await page.locator('.system-back').click();
+  await expect(page).not.toHaveURL(/system=/);
+  await expect(page.locator('.system-nav')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/body=/);
+  await expect(page.locator('.mission-row')).toHaveCount(TOTAL_MISSIONS);
+});
+
+test('restores the planetary system filter from the URL', async ({ page }) => {
+  await page.goto('/?body=mars');
+  await expect(page.locator('.body-filter-chip')).toContainText('行星系 · 火星');
+  await expect(page.locator('.mission-row')).toHaveCount(MARS_MISSIONS);
+  await expect(page).toHaveURL(/body=mars/);
+});
+
+test('enters Mars system from its body, focuses Phobos, and steps back with the Apple-style back control', async ({ page }) => {
+  await page.goto('/?view=3d');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(1100);
+  await clickBody(page, 'mars');
+  await expect(page.locator('.view3d')).toHaveAttribute('data-system', 'mars');
+  await expect(page.locator('.system-nav-title')).toHaveText('火星');
+  await expect(page.locator('.system-overlay .mk-anchor')).toHaveCount(2);
+  await expect(page.locator('.mission-row')).toHaveCount(MARS_MISSIONS);
+  await page.waitForTimeout(900);
+
+  await clickMoon(page, 'phobos');
+  await expect(page).toHaveURL(/moon=phobos/);
+  await expect(page.locator('.view3d')).toHaveAttribute('data-moon', 'phobos');
+  await expect(page.locator('.system-nav-title')).toHaveText('火卫一');
+  await expect(page.locator('.system-back')).toHaveAttribute('aria-label', '返回火星');
+
+  await page.locator('.system-back').click();
+  await expect(page.locator('.view3d')).not.toHaveAttribute('data-moon', /.+/);
+  await expect(page.locator('.system-nav-title')).toHaveText('火星');
+  await page.locator('.system-back').click();
+  await expect(page.locator('.view3d')).not.toHaveAttribute('data-system', /.+/);
+  await expect(page.locator('.system-nav')).toHaveCount(0);
+  await expect(page.locator('.mission-row')).toHaveCount(TOTAL_MISSIONS);
+});
+
+test('restores planet system and moon focus from the URL in 2D and 3D', async ({ page }) => {
+  await page.goto('/?view=3d&system=mars&moon=phobos');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.view3d')).toHaveAttribute('data-system', 'mars');
+  await expect(page.locator('.view3d')).toHaveAttribute('data-moon', 'phobos');
+  await expect(page.locator('.system-nav-title')).toHaveText('火卫一');
+  await expect(page.locator('.body-filter-chip')).toContainText('行星系 · 火星');
+
+  await page.goto('/?view=2d&system=saturn');
+  await expect(page.locator('.view2d-canvas')).toBeVisible();
+  await expect(page.locator('.system-nav-title')).toHaveText('土星');
+  await expect(page.locator('.body-filter-chip')).toContainText('行星系 · 土星');
+});
+
+test('clicking Earth enters the Earth–Moon frame from its body', async ({ page }) => {
+  await page.goto('/?view=3d');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(1100);
+  await clickBody(page, 'earth');
+  await expect(page.locator('.view3d')).toHaveAttribute('data-earth-moon', 'true');
+  await expect(page.locator('.system-nav-title')).toHaveText('地月系');
+  await expect(page.locator('.mission-row')).toHaveCount(MOON_MISSIONS);
+
+  await page.goto('/?view=3d&frame=earthMoon&moon=moon');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.view3d')).toHaveAttribute('data-moon', 'moon');
+  await expect(page.locator('.system-nav-title')).toHaveText('月球');
+  await expect(page.locator('.system-back')).toHaveAttribute('aria-label', '返回地月系');
+});
+
+test('true-distance full view fits the planets and offers compressed view for distant probes', async ({ page }) => {
+  await page.goto('/?view=3d&scale=true&sel=voyager-1');
+  await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  const notice = page.locator('.out-of-view-float');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('旅行者1号');
+  await notice.getByRole('button', { name: '切到压缩距离' }).click();
+  await expect(page).not.toHaveURL(/scale=true/);
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator('.m3-probe.is-sel')).toBeVisible({ timeout: 15_000 });
 });
 
 test('sort popover reorders the list and closes after choosing an option', async ({ page }) => {
@@ -310,7 +472,7 @@ test('sort popover reorders the list and closes after choosing an option', async
   await expect(page.getByRole('dialog', { name: '排序方式' })).toHaveCount(0);
 });
 
-test('renders textured solar-system bodies with monochrome probe glyphs until a model is selected', async ({ page }) => {
+test('renders textured solar-system bodies with monochrome probe glyphs', async ({ page }) => {
   const textureResponses: Array<{ url: string; status: number }> = [];
   const modelRequests: string[] = [];
   page.on('response', (r) => {
@@ -342,7 +504,7 @@ test('renders textured solar-system bodies with monochrome probe glyphs until a 
   expect(inlineStyle ?? '').not.toContain('--c');
 });
 
-test('shows a 3D model only for the selected modeled probe, with an opt-in close-up', async ({ page }) => {
+test('keeps line glyphs in the overview and shows the 3D model only in the close-up', async ({ page }) => {
   const errors = watchErrors(page);
   const modelResponses: Array<{ url: string; status: number; origin: string }> = [];
   page.on('response', (r) => {
@@ -359,10 +521,12 @@ test('shows a 3D model only for the selected modeled probe, with an opt-in close
   expect(modelResponses).toEqual([]);
 
   await openMission(page, '旅行者1号', '旅行者1号');
-  const selected = page.locator('.m3-probe.is-sel.has-model');
+  const selected = page.locator('.m3-probe.is-sel');
   await expect(selected).toHaveAttribute('title', '旅行者1号', { timeout: 15_000 });
   await expect(selected).toHaveCount(1);
-  await expect(page.locator('.m3-probe .m3-glyph')).toHaveCount(TOTAL_MISSIONS - 1);
+  await expect(page.locator('.m3-probe.has-model')).toHaveCount(0);
+  await expect(page.locator('.m3-probe .m3-glyph')).toHaveCount(TOTAL_MISSIONS);
+  // The GLB is still prefetched after selection, but stays hidden until "近看".
   await expect.poll(() => modelResponses.map((r) => r.url)).toEqual(['voyager.glb']);
   expect(modelResponses[0].status).toBe(200);
   expect(modelResponses[0].origin).toBe(new URL(page.url()).origin);
@@ -430,7 +594,7 @@ test('marks unmodeled approximate-orbit missions with a dashed glyph in list, su
   await expect(marker.locator('.m3-label')).toContainText('≈ SOHO');
 });
 
-test('shows a modeled approximate-orbit mission as a 3D model with an approximate cue', async ({ page }) => {
+test('keeps a modeled approximate-orbit mission as a dashed glyph with a close-up model', async ({ page }) => {
   const modelRequests: string[] = [];
   page.on('request', (r) => {
     if (r.url().includes('/models/probes/')) modelRequests.push(r.url().split('/').pop() ?? r.url());
@@ -438,13 +602,13 @@ test('shows a modeled approximate-orbit mission as a 3D model with an approximat
   await page.goto('/?view=3d&sel=perseverance');
   await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.summary-flags .mode-chip')).toHaveText(/近似轨道/);
-  const marker = page.locator('.m3-probe.is-sel.has-model');
+  const marker = page.locator('.m3-probe.is-sel');
   await expect(marker).toHaveAttribute('title', '毅力号', { timeout: 15_000 });
   await expect(marker).toHaveClass(/is-approx/);
-  await expect(marker.locator('.m3-glyph')).toHaveCount(0);
+  await expect(marker.locator('.m3-glyph')).toBeVisible();
+  await expect(marker.locator('.m3-glyph')).toHaveAttribute('stroke-dasharray', '2.4 2');
   await expect(marker.locator('.m3-label')).toContainText('≈ 毅力号');
-  await expect(marker.locator('.m3-halo')).toHaveCSS('border-style', 'dashed');
-  expect(modelRequests).toEqual(['perseverance.glb']);
+  await expect.poll(() => modelRequests).toEqual(['perseverance.glb']);
 
   const near = page.locator('.view3d-controls button', { hasText: '近看' });
   await expect(near).toBeEnabled();
@@ -468,7 +632,7 @@ test('opens the Earth–Moon frame, selects LRO, and renders it in 2D and 3D', a
   await page.getByRole('button', { name: '地月系', exact: true }).click();
   await expect(page.locator('.app.frame-earth-moon')).toBeVisible();
   await page.getByRole('button', { name: '视图选项' }).click();
-  await expect(page.getByRole('dialog', { name: '视图选项' })).toContainText('地月系按真实距离显示');
+  await expect(page.getByRole('dialog', { name: '视图选项' })).toContainText('地月系按真实距离与半径比显示');
   await expect(page.locator('.pop-segmented')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
@@ -484,7 +648,8 @@ test('opens the Earth–Moon frame, selects LRO, and renders it in 2D and 3D', a
   await page.getByRole('button', { name: '3D 轨道图', exact: true }).click();
   await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.m3-probe.is-sel')).toHaveAttribute('title', 'LRO', { timeout: 15_000 });
-  await expect(page.locator('.m3-probe.is-sel.has-model')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.m3-probe.is-sel .m3-glyph')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.m3-probe.has-model')).toHaveCount(0);
   await expect(page.locator('.mk-local.moon')).toContainText('月球', { timeout: 15_000 });
   await expect(page.locator('.mk-local.earth')).toContainText('地球');
   await expect(page.locator('.detail-title')).toHaveText('月球勘测轨道飞行器');
@@ -510,7 +675,9 @@ test('keeps moon models out of the solar view and switches to Earth–Moon on re
   await switchBtn.click();
   await expect(page.locator('.app')).toHaveClass(/frame-earth-moon/);
   await expect(page.locator('.view3d')).toHaveAttribute('data-earth-moon', 'true');
-  await expect(page.locator('.m3-probe.is-sel.has-model')).toHaveAttribute('title', 'LRO', { timeout: 15_000 });
+  await expect(page.locator('.m3-probe.is-sel')).toHaveAttribute('title', 'LRO', { timeout: 15_000 });
+  await expect(page.locator('.m3-probe.has-model')).toHaveCount(0);
+  await expect(page.locator('.m3-probe.is-sel .m3-glyph')).toBeVisible();
   await expect.poll(() => modelRequests).toEqual(['lro.glb']);
   await expect(page.locator('.view3d-controls button', { hasText: '近看' })).toBeEnabled();
   await expect(page.locator('.detail-model-btn')).toHaveText(/近看 3D 模型/);
@@ -710,7 +877,8 @@ test.describe('compact desktop', () => {
 
   test('keeps the selected 3D probe clear of the inspector and top controls', async ({ page }) => {
     await page.goto('/?view=3d&sel=voyager-1');
-    await expect(page.locator('.m3-probe.is-sel.has-model')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.m3-probe.is-sel')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.m3-probe.is-sel .m3-glyph')).toBeVisible();
     // Let the safe-area view offset settle.
     await page.waitForTimeout(800);
     const box = async (sel: string) => {
@@ -793,6 +961,8 @@ test('clicks a dense 2D cluster to zoom in until its probes separate', async ({ 
 test('clusters crowded 3D probes, zooms on click, and honours the probe-label switch', async ({ page }) => {
   await page.goto('/?view=3d');
   await expect(page.locator('.view3d canvas')).toBeVisible({ timeout: 15_000 });
+  // Let the opening camera lerp settle so the projected cluster hit targets stop moving.
+  await page.waitForTimeout(1100);
   const clusters = page.locator('.m3-cluster:visible');
   await expect(clusters.first()).toBeVisible({ timeout: 15_000 });
   const aria = await clusters.first().getAttribute('aria-label');
@@ -957,7 +1127,8 @@ test.describe('mobile layout', () => {
 
   test('opens and leaves a 3D model close-up from the detail sheet', async ({ page }) => {
     await page.goto('/?view=3d&sel=jwst');
-    await expect(page.locator('.m3-probe.is-sel.has-model')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.m3-probe.is-sel')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.m3-probe.is-sel .m3-glyph')).toBeVisible();
     const detailButton = page.locator('.detail-model-btn');
     await expect(detailButton).toBeVisible();
     await expect(detailButton).toHaveText(/近看 3D 模型/);

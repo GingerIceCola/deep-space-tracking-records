@@ -1,5 +1,5 @@
 import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react';
-import type { FrameKind, PresetKind, ScaleMode, SnapshotState } from '../lib/scene';
+import type { FrameKind, PresetKind, ScaleMode, SizeMode, SnapshotState } from '../lib/scene';
 import type { Manifest, Snapshot } from '../lib/schema';
 import type { CategoryFilter, ViewMode } from '../store/useAppStore';
 import Solar2D, { type TrackMaps } from './Solar2D';
@@ -19,6 +19,7 @@ export interface MapStageProps {
   frame: FrameKind;
   preset: PresetKind;
   scaleMode: ScaleMode;
+  sizeMode: SizeMode;
   showAllTracks: boolean;
   showLabels: boolean;
   tracks: TrackMaps;

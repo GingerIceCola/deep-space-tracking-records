@@ -6,6 +6,8 @@ dist/
 
 # Unrelated local material already sitting in the workspace root — never part of this site.
 机电2班元旦晚会/
+二班.html
+羊年元旦主题PPT.pptx
 .env
 .env.*
 !.env.example

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { TEXTURE_CREDIT } from '../lib/bodyVisuals';
 import { formatDate, formatDateTime } from '../lib/format';
+import { PROBE_MODELS } from '../lib/probeModels';
 import type { Manifest } from '../lib/schema';
 
 interface Props {
@@ -10,6 +11,8 @@ interface Props {
 }
 
 export default function AboutModal({ open, manifest, onClose }: Props) {
+  const modeledCount = Object.keys(PROBE_MODELS).length;
+  const unmodeledCount = Math.max(0, manifest.missions.length - modeledCount);
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -139,7 +142,7 @@ export default function AboutModal({ open, manifest, onClose }: Props) {
             <p>
               当前收录 {manifest.missions.length} 个在飞/在役的月球与深空主任务（核验至 {manifest.statusChecked}），
               包含政府与商业任务：有公开星历的优先使用星历，其余以近似轨道收录。不收录已结束、失败或未发射任务，
-              仅近地轨道任务，以及搭乘 CubeSat/技术验证器。例如赫拉号（Hera）的公开星历只到 2027-01-13，
+              仅近地轨道任务，以及搭乘的 CubeSat/次要载荷（独立的月球技术试验卫星如天都一/二号、DRO-A/B 按在役任务收录）。例如赫拉号（Hera）的公开星历只到 2027-01-13，
               超出后显示“无星历”而不外推。任务目录维护在 <code>data/missions.yaml</code>。
             </p>
           </section>
@@ -149,27 +152,47 @@ export default function AboutModal({ open, manifest, onClose }: Props) {
             <ul>
               <li>
                 <strong>日心系：</strong>压缩模式使用 <code>r′ = ln(1 + r) + 0.55 · (1 − e<sup>−r / 0.6</sup>)</code>
-                （r 单位为 AU），只改变画面、不改变任何读数；真实距离模式按线性比例绘制。
+                （r 单位为 AU），只改变画面、不改变任何读数；真实距离模式按线性比例绘制，全景以行星系统为界（约 50 AU），
+                更远的星际探测器可切回压缩距离查看。
               </li>
               <li>
-                <strong>地月系：</strong>以地球为中心、按真实公里数线性显示，视野半径约 56 万公里。
+                <strong>星球大小：</strong>半径由真实平均半径派生。视觉模式按 <code>r ∝ √R</code> 压缩，
+                太阳始终最大、行星大小按真实排序；真实大小模式严格按真实半径比（太阳半径约为木星的 10 倍、地球的 109 倍），
+                行星在全景下极小，需放大查看。
               </li>
               <li>
-                <strong>球体与符号：</strong>行星与月球使用真实纹理但尺寸经过放大；2D 为俯视轨道图上的受光球体，
+                <strong>地月系：</strong>以地球为中心、按真实公里数线性显示，视野半径约 56 万公里；
+                地球与月球按真实半径比（约 0.273）绘制。
+              </li>
+              <li>
+                <strong>天然卫星：</strong>太阳系视图另绘制月球、火卫一/二、木卫一至四、土卫一/二/三/四/五/六/八、
+                天卫一至五、海卫一/八共 21 颗主要卫星。轨道半径与周期取真实平均值，相位为近似值，不用于导航；
+                视觉模式下卫星轨道距离按“卫星轨道半径 / 行星半径”的平方根压缩，真实大小模式按真实比例。
+                进入行星系视图可清楚看到卫星轨道与名称，点击卫星本体可放大观察；非月球卫星使用程序化表面纹理。
+              </li>
+              <li>
+                <strong>点击行星系：</strong>点击 2D/3D 中的星球本体（不是名称标签）会进入该行星系视图，
+                并把左侧探测器列表筛选到该行星系内的任务；在行星系里点击卫星本体会放大显示卫星。
+                左上角的苹果风格返回按钮（如 <code>‹ 火星</code> + 当前标题）与 Esc 逐级返回上一级。
+              </li>
+              <li>
+                <strong>球体与符号：</strong>行星与月球使用真实纹理，其他卫星使用按代表色生成的程序化表面；2D 为俯视轨道图上的受光球体，
                 3D 为实时受光的球体。探测器默认使用单色线描符号：实线表示星历任务，虚线 + <code>≈</code> 表示近似轨道，
                 颜色只表示选中与状态。
               </li>
               <li>
-                <strong>3D 模型：</strong>在 3D 视图中选中已建模的 15 个任务之一（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、
-                OSIRIS-APEX、欧罗巴快船、毅力号、好奇号、MRO、LRO、ACE、Wind、DSCOVR、STEREO-A）时，该探测器的符号才会按需替换为
-                3D 模型，可用“近看”飞到模型特写；其余 24 个任务保持线描符号，2D 轨道图始终使用符号。近看特写隐藏地图控件、轨道线和其他探测器，
-                但保留星空，并按探测器的真实方向在远处放置地球与太阳柔光作为空间参照。LRO 仅在地月系视图显示
-                （太阳系视图不绘制月球，因此保留符号并提供切换按钮）；近似轨道任务的模型仍保留 <code>≈</code> 与虚线光晕。
+                <strong>3D 模型：</strong>2D/3D 概览中所有探测器都保持单色线描符号；选中已建模的 {modeledCount} 个任务之一（旅行者 1/2 号、朱诺号、韦布望远镜、帕克太阳探测器、
+                OSIRIS-APEX、欧罗巴快船、毅力号、好奇号、MRO、LRO、ACE、Wind、DSCOVR、STEREO-A）后会在后台按需预载 GLB，
+                只有点击“近看 3D 模型”（或视图控制条的“近看”）才在独立特写中渲染 3D 模型；其余 {unmodeledCount} 个任务与 2D 轨道图始终使用符号。近看特写隐藏地图控件、轨道线和其他探测器，
+                但保留星空；地球与太阳按探测器的真实日心位置计算方向和真实视角大小，放在真实方向的远处
+                （可能只是远处一个像素点，或位于相机背后），不再把地球贴在模型旁边。LRO 仅在地月系视图显示模型
+                （太阳系视图保留符号并提供“切到地月系看 3D 模型”）；近似轨道任务在概览中保持虚线线描与 <code>≈</code> 标注。
                 模型来自 NASA 3D Resources 与 NASA VTAD，经减面、贴图压缩与降饱和处理，尺寸经过放大，只用于展示。
+                非月球卫星没有本地贴图，使用按代表色与固定种子生成的程序化表面，只用于展示与放大观察。
               </li>
               <li>
                 <strong>纹理与模型：</strong>{TEXTURE_CREDIT.label}；桌面使用 2k 原图，窄屏（≤ 940px）使用本地打包的 1k 版本，
-                且只加载当前场景范围与近看状态所需的纹理；GLB 仍在选中后才加载。3D 模型来自 NASA 3D Resources / NASA VTAD（署名见{' '}
+                且只加载当前场景范围与近看状态所需的纹理；GLB 在选中已建模任务后后台加载、仅在近看特写中显示。3D 模型来自 NASA 3D Resources / NASA VTAD（署名见{' '}
                 <code>public/models/CREDITS.md</code>），全部随站点本地打包。
               </li>
             </ul>

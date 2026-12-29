@@ -278,9 +278,9 @@ interface ProbeModelsProps {
 }
 
 /**
- * Draws a 3D model only for the probe the visitor is actually looking at.
- * Unselected probes stay as their monochrome glyphs, so the 3D view keeps its
- * calm overview and no GLB is fetched until a modeled mission is selected.
+ * Loads the selected probe's GLB on demand (so "近看" is instant) but only
+ * renders it inside the isolated model close-up. The overview always keeps
+ * the lightweight monochrome glyph, even for modeled missions.
  */
 export default function ProbeModels({
   item,
@@ -324,6 +324,8 @@ export default function ProbeModels({
   }, [missionId, url, onReady]);
 
   if (!item || !spec || !url || !loaded || loaded.url !== url) return null;
+  // The overview keeps the line glyph; the 3D model belongs to the close-up only.
+  if (!isolated) return null;
 
   const position = toThree(item.display);
   const aimDir = probeAimDirection(spec.aim, position, earthPosition, sunDirection, frame);

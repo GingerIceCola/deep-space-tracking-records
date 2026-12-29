@@ -365,6 +365,106 @@
       "startFellBack": false,
       "approx": true,
       "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "mmx",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "queqiao-2",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "chandrayaan-3-pm",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "capstone",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "change-5-orbiter",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "change-6-orbiter",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "tiandu-1",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "tiandu-2",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "dro-a",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
+    },
+    {
+      "id": "dro-b",
+      "points": 178,
+      "start": 1796925600000,
+      "end": 1800748800000,
+      "requestedStart": 1796925600000,
+      "startFellBack": false,
+      "approx": true,
+      "note": "近似轨道仅覆盖当前显示窗口，不含发射以来的完整轨迹；由公开轨道根数/任务阶段近似外推，并非公开星历。"
     }
   ]
 }

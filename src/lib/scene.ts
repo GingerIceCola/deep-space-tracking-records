@@ -14,11 +14,13 @@ import {
   toDisplayVec,
   type Vec3,
 } from './astro';
+import { missionMatchesBodySystem } from './bodySystems';
 import type { BodyDef, Manifest, Mission, Snapshot, Track } from './schema';
 
 export type FrameKind = 'solar' | 'earthMoon';
 export type PresetKind = 'inner' | 'full';
 export type ScaleMode = 'compressed' | 'true';
+export type SizeMode = 'visual' | 'real';
 export type SortMode = 'distance' | 'name' | 'launch';
 
 export interface BodySnapshot {
@@ -129,12 +131,15 @@ export function emptySnapshotState(): SnapshotState {
   return EMPTY_STATE;
 }
 
+/** Outermost planetary reference orbit (Pluto aphelion, AU) — the solar system proper. */
+export const SOLAR_PLANET_MAX_AU = 49.5;
+
 /** Largest heliocentric distance present in the snapshot or planetary orbits (AU). */
 const maxRadiusCache = new WeakMap<Snapshot, number>();
 export function snapshotMaxHelioAU(snapshot: Snapshot): number {
   const cached = maxRadiusCache.get(snapshot);
   if (cached !== undefined) return cached;
-  let max = 49.5; // Pluto aphelion, keeps the outer reference orbit in frame
+  let max = SOLAR_PLANET_MAX_AU; // keeps the outer reference orbit in frame
   for (const series of Object.values(snapshot.probes)) {
     const s = series.states;
     for (let i = 0; i < s.length; i += 6) {
@@ -151,7 +156,14 @@ export function isCompressed(frame: FrameKind, scaleMode: ScaleMode): boolean {
   return frame === 'solar' && scaleMode === 'compressed';
 }
 
-/** Display-space fit radius for a frame/preset. */
+/**
+ * Display-space fit radius for a frame/preset.
+ *
+ * True-distance full view fits the planetary system, not interstellar probes:
+ * placing Voyager 1 (≈173 AU) in frame would collapse every planet into the
+ * inner few percent of the viewport. Compressed mode keeps including probes so
+ * the overview still shows them along the outer compressed edge.
+ */
 export function fitRadiusFor(
   frame: FrameKind,
   preset: PresetKind,
@@ -160,8 +172,25 @@ export function fitRadiusFor(
 ): number {
   if (frame === 'earthMoon') return EARTH_MOON_VIEW_RADIUS_KM;
   const compressed = scaleMode === 'compressed';
-  const maxAU = preset === 'inner' ? 2.3 : snapshotMaxHelioAU(snapshot);
+  const maxAU =
+    preset === 'inner'
+      ? 2.3
+      : compressed
+        ? snapshotMaxHelioAU(snapshot)
+        : SOLAR_PLANET_MAX_AU;
   return radialMap(maxAU, compressed) * 1.08;
+}
+
+/** Whether a probe at this heliocentric distance falls inside the solar 3D viewport. */
+export function isProbeInSolarView(
+  helioAU: number,
+  preset: PresetKind,
+  scaleMode: ScaleMode,
+  snapshot: Snapshot,
+): boolean {
+  const compressed = scaleMode === 'compressed';
+  const displayR = compressed ? radialMap(helioAU, true) : helioAU;
+  return displayR <= fitRadiusFor('solar', preset, scaleMode, snapshot) * 1.04;
 }
 
 /** True-scale full-system views need smaller spheres to stay inside the plot. */
@@ -354,8 +383,14 @@ export function filterMissions(
   missions: Mission[],
   category: string,
   query: string,
+  bodyId: string | null = null,
 ): Mission[] {
-  return missions.filter((m) => (category === 'all' || m.category === category) && matchesQuery(m, query));
+  return missions.filter(
+    (m) =>
+      (category === 'all' || m.category === category) &&
+      (!bodyId || missionMatchesBodySystem(m, bodyId)) &&
+      matchesQuery(m, query),
+  );
 }
 
 export function sortMissions(

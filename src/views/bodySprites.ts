@@ -1,4 +1,6 @@
 import { BODY_VISUALS, type BodyVisual } from '../lib/bodyVisuals';
+import { CLOUD_ALPHA_GAIN, CLOUD_LUMA_FLOOR } from '../lib/planetMaps';
+import { satelliteTextureCanvas } from '../lib/satelliteTextures';
 import { loadImage, textureVariant } from '../lib/textures';
 
 const SIZE = 256;
@@ -12,6 +14,17 @@ interface TexData {
 }
 
 function textureData(img: HTMLImageElement, targetW = 512): TexData {
+  const h = Math.max(1, Math.round((img.height / img.width) * targetW));
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('2d context unavailable');
+  ctx.drawImage(img, 0, 0, targetW, h);
+  return { data: ctx.getImageData(0, 0, targetW, h).data, w: targetW, h };
+}
+
+function textureDataFromCanvas(img: HTMLCanvasElement, targetW = 512): TexData {
   const h = Math.max(1, Math.round((img.height / img.width) * targetW));
   const canvas = document.createElement('canvas');
   canvas.width = targetW;
@@ -100,7 +113,9 @@ function bakeAlbedo(visual: BodyVisual, tex: TexData, cloudTex: TexData | null):
         if (cloudTex) {
           sample(cloudTex, u, v, cld);
           const lum = (cld[0] * 0.3 + cld[1] * 0.59 + cld[2] * 0.11) / 255;
-          const a = Math.min(0.92, Math.max(0, (lum - 0.045) * 1.45)) * (0.55 + 0.45 * nz);
+          const a =
+            Math.min(0.92, Math.max(0, (lum - CLOUD_LUMA_FLOOR) * CLOUD_ALPHA_GAIN)) *
+            (0.55 + 0.45 * nz);
           r = r * (1 - a) + 236 * a;
           g = g * (1 - a) + 239 * a;
           b = b * (1 - a) + 242 * a;
@@ -149,6 +164,13 @@ export function ensureBodySprite(id: string, compact = false): Promise<HTMLCanva
   if (!visual) return Promise.resolve(null);
   const p = (async () => {
     try {
+      if (!visual.texture) {
+        const generated = satelliteTextureCanvas(id);
+        if (!generated) return null;
+        const sprite = bakeAlbedo(visual, textureDataFromCanvas(generated), null);
+        albedoCache.set(key, sprite);
+        return sprite;
+      }
       const img = await loadImage(textureVariant(visual.texture, compact));
       const cloudImg = visual.clouds
         ? await loadImage(textureVariant(visual.clouds, compact)).catch(() => null)

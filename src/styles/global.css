@@ -581,6 +581,75 @@ a {
   z-index: 50;
   max-width: calc(100vw - 24px);
 }
+
+/* Apple-style one-level back control for planet-system / moon drill-down. */
+.system-nav {
+  position: absolute;
+  top: calc(var(--scene-top) + var(--control-h) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-h);
+  max-width: calc(100vw - 24px);
+  padding: 0 14px 0 6px;
+  border-radius: var(--radius-pill);
+}
+.system-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: 0 10px 0 4px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--canvas-accent);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+.system-back:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.system-back:focus-visible {
+  outline: 2px solid var(--canvas-accent);
+  outline-offset: 2px;
+}
+.system-nav-divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+}
+.system-nav-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--canvas-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.app.is-inspecting .system-nav {
+  display: none;
+}
+@media (min-width: 941px) {
+  .app.has-list .system-nav {
+    left: calc((100vw + var(--list-w)) / 2);
+  }
+  .app.has-detail .system-nav {
+    left: calc((100vw - var(--detail-w)) / 2);
+  }
+  .app.has-list.has-detail .system-nav {
+    left: calc((100vw + var(--list-w) - var(--detail-w)) / 2);
+  }
+}
 .scene-pill {
   position: relative;
   display: inline-flex;
@@ -992,14 +1061,9 @@ a {
 .filter-chips {
   flex: none;
   display: flex;
-  flex-wrap: nowrap;
-  gap: 4px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 6px 4px;
   padding: 0 16px 12px;
-  scrollbar-width: none;
-}
-.filter-chips::-webkit-scrollbar {
-  display: none;
 }
 .chip {
   flex: none;
@@ -1023,6 +1087,44 @@ a {
 }
 .chip.is-active {
   background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+.body-filter-row {
+  flex: none;
+  display: flex;
+  padding: 0 16px 10px;
+}
+.body-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(76, 166, 255, 0.16);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.body-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.body-filter-clear:hover {
+  background: rgba(255, 255, 255, 0.1);
   color: var(--text);
 }
 
@@ -1188,7 +1290,6 @@ a {
 }
 .view3d[data-inspect] {
   background:
-    radial-gradient(46% 52% at 76% 22%, rgba(255, 222, 172, 0.11), transparent 64%),
     radial-gradient(64% 74% at 46% 48%, #13151c 0%, #090a0e 60%, #040405 100%);
 }
 .view3d[data-inspect]::after {
@@ -2176,8 +2277,7 @@ a {
 .view3d[data-inspect] .marker-layer {
   opacity: 0;
 }
-.view3d[data-inspect] .marker-layer .m3-probe,
-.view3d[data-inspect] .marker-layer .m3-earth-hit {
+.view3d[data-inspect] .marker-layer .m3-probe {
   pointer-events: none;
 }
 .mk-anchor {
@@ -2215,37 +2315,8 @@ a {
   font-size: 13.5px;
   font-weight: 600;
 }
-.m3-earth-hit {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 32px;
-  height: 32px;
-  margin: -16px 0 0 -16px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--canvas-ink);
-  pointer-events: auto;
-  cursor: pointer;
-}
-.m3-earth-hit:hover {
-  box-shadow: inset 0 0 0 1px rgba(245, 245, 247, 0.34);
-}
-.m3-earth-hit:focus-visible {
-  outline-color: var(--canvas-accent);
-}
-.m3-earth-hit .m3-label {
-  position: absolute;
-  left: calc(16px + var(--label-offset, 12px));
-  top: 50%;
-  transform: translateY(-50%);
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.86);
+.m3-body-wrap.is-active .m3-label {
+  color: var(--canvas-accent);
 }
 .mk-local {
   position: absolute;
@@ -2389,26 +2460,6 @@ a {
   color: #9dccff;
   font-size: 13.5px;
   font-weight: 600;
-}
-
-.m3-probe.has-model {
-  width: 44px;
-  height: 44px;
-  margin: -22px 0 0 -22px;
-}
-.m3-probe.has-model .m3-halo {
-  width: 40px;
-  height: 40px;
-}
-.m3-probe.has-model.is-sel .m3-halo {
-  width: 48px;
-  height: 48px;
-}
-.m3-probe.has-model .m3-label {
-  left: 28px;
-}
-.m3-probe.has-model.is-approx .m3-halo {
-  border-style: dashed;
 }
 
 .scene-loading {

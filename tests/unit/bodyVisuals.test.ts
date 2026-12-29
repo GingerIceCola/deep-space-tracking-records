@@ -2,7 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BODIES } from '../../src/lib/bodies';
-import { BODY_VISUALS } from '../../src/lib/bodyVisuals';
+import {
+  BODY_VISUALS,
+  earthMoonBodyDiscPx,
+  earthMoonBodyFraction,
+  solarBodyDiscPx,
+  solarBodyFraction,
+} from '../../src/lib/bodyVisuals';
 import { probeGlyphKind } from '../../src/lib/catalogMeta';
 
 const publicDir = path.resolve(process.cwd(), 'public');
@@ -14,8 +20,10 @@ describe('body visual metadata', () => {
       expect(v, `missing visuals for ${body.id}`).toBeDefined();
       expect(v.texture).toMatch(/^\/textures\//);
       expect(v.radiusKm).toBeGreaterThan(0);
-      expect(v.vizRadius).toBeGreaterThan(0);
-      expect(v.discPx).toBeGreaterThan(0);
+      expect(solarBodyFraction(body.id, 'visual')).toBeGreaterThan(0);
+      expect(solarBodyFraction(body.id, 'real')).toBeGreaterThan(0);
+      expect(solarBodyDiscPx(body.id, 'visual')).toBeGreaterThan(0);
+      expect(solarBodyDiscPx(body.id, 'real')).toBeGreaterThan(0);
       expect(Number.isFinite(v.obliquityDeg)).toBe(true);
       expect(Number.isFinite(v.rotationHours)).toBe(true);
       expect(v.rotationHours).not.toBe(0);
@@ -34,6 +42,62 @@ describe('body visual metadata', () => {
         expect(fs.statSync(small).size).toBeGreaterThan(500);
       }
     }
+  });
+
+  it('derives body sizes from real radii with the Sun largest', () => {
+    const sun = BODY_VISUALS.sun.radiusKm;
+    const jupiter = BODY_VISUALS.jupiter.radiusKm;
+    const earth = BODY_VISUALS.earth.radiusKm;
+
+    for (const mode of ['visual', 'real'] as const) {
+      expect(solarBodyFraction('sun', mode)).toBeGreaterThan(solarBodyFraction('jupiter', mode));
+      expect(solarBodyFraction('jupiter', mode)).toBeGreaterThan(solarBodyFraction('earth', mode));
+      expect(solarBodyDiscPx('sun', mode)).toBeGreaterThan(solarBodyDiscPx('jupiter', mode));
+    }
+
+    // Visual mode: square-root compression, Sun ≈ 3.16× Jupiter and ≈ 10.4× Earth.
+    expect(solarBodyFraction('sun', 'visual') / solarBodyFraction('jupiter', 'visual')).toBeCloseTo(
+      Math.sqrt(sun / jupiter),
+      6,
+    );
+    expect(solarBodyFraction('sun', 'visual') / solarBodyFraction('earth', 'visual')).toBeCloseTo(
+      Math.sqrt(sun / earth),
+      6,
+    );
+
+    // Real mode: exact 1:1 radius ratios.
+    expect(solarBodyFraction('jupiter', 'real') / solarBodyFraction('sun', 'real')).toBeCloseTo(
+      jupiter / sun,
+      10,
+    );
+    expect(solarBodyFraction('earth', 'real') / solarBodyFraction('sun', 'real')).toBeCloseTo(
+      earth / sun,
+      10,
+    );
+  });
+
+  it('keeps real size ordering and the same relative scale in 2D and 3D', () => {
+    const bySize = ['jupiter', 'saturn', 'uranus', 'neptune', 'earth', 'venus', 'mars', 'mercury', 'pluto'];
+    for (const mode of ['visual', 'real'] as const) {
+      for (let i = 1; i < bySize.length; i++) {
+        expect(
+          solarBodyFraction(bySize[i - 1], mode),
+          `${mode}: ${bySize[i - 1]} should be larger than ${bySize[i]}`,
+        ).toBeGreaterThan(solarBodyFraction(bySize[i], mode));
+      }
+      // 3D fits 0.044·fitRadius to the Sun; 2D fits 17px to the Sun.
+      const ratio3d = solarBodyFraction('jupiter', mode) / solarBodyFraction('sun', mode);
+      const ratio2d = solarBodyDiscPx('jupiter', mode) / solarBodyDiscPx('sun', mode);
+      expect(ratio2d).toBeCloseTo(ratio3d, 10);
+    }
+  });
+
+  it('keeps the Earth–Moon radius ratio at the real value in 2D and 3D', () => {
+    const real = BODY_VISUALS.moon.radiusKm / BODY_VISUALS.earth.radiusKm;
+    expect(earthMoonBodyFraction('earth')).toBeCloseTo(0.052, 10);
+    expect(earthMoonBodyFraction('moon') / earthMoonBodyFraction('earth')).toBeCloseTo(real, 10);
+    expect(earthMoonBodyDiscPx('earth')).toBeCloseTo(30, 10);
+    expect(earthMoonBodyDiscPx('moon') / earthMoonBodyDiscPx('earth')).toBeCloseTo(real, 10);
   });
 
   it('keeps Saturn ring geometry outside the planet disc', () => {

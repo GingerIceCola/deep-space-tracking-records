@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Line, OrbitControls } from '@react-three/drei';
+import { Line, TrackballControls } from '@react-three/drei';
 import { useMapSafeShift, type MapSafeShift } from '../hooks/useMapSafeShift';
 import * as THREE from 'three';
-import { AU_KM, DAY_MS, len, moonGeocentricRing, orbitPolyline, sub, toDisplayVec, type Vec3 } from '../lib/astro';
+import { AU_KM, DAY_MS, len, moonGeocentricRing, orbitPolyline, scale, sub, toDisplayVec, type Vec3 } from '../lib/astro';
 import { formatAU, formatKm } from '../lib/format';
 import { probeGlyphKind } from '../lib/catalogMeta';
 import {
@@ -23,10 +23,20 @@ import {
   type FrameView,
   type PresetKind,
   type ScaleMode,
+  type SizeMode,
   type SnapshotState,
 } from '../lib/scene';
-import { BODY_VISUALS } from '../lib/bodyVisuals';
-import { clusterScreenPoints } from '../lib/cluster';
+import { BODY_VISUALS, earthMoonBodyFraction, solarBodyFraction } from '../lib/bodyVisuals';
+import { bodySystemId } from '../lib/bodySystems';
+import {
+  SATELLITE_BY_ID,
+  SATELLITES_BY_PARENT,
+  satelliteOffsetThree,
+  satelliteOrbitFactor,
+  satelliteRadiusFactor,
+} from '../lib/satellites';
+import { buildPlanetSystemLayout, moonFocusFor } from '../lib/systemView';
+import { clusterScreenPoints, placeClusterBadges } from '../lib/cluster';
 import type { Manifest, Mission, Snapshot, Track } from '../lib/schema';
 import { publishSunLight, sunLightFromViewport } from '../lib/sunLight';
 import { useAppStore } from '../store/useAppStore';
@@ -40,6 +50,7 @@ import {
   type PlanetDetailMaps,
 } from './solar/BodyMeshes';
 import ProbeModels from './solar/ProbeModels';
+import { MoonFocusBodies, PlanetSystemBodies } from './solar/SystemBodies';
 import type { TrackMaps } from './Solar2D';
 
 interface Props {
@@ -53,6 +64,7 @@ interface Props {
   frame: FrameKind;
   preset: PresetKind;
   scaleMode: ScaleMode;
+  sizeMode: SizeMode;
   showAllTracks: boolean;
   showLabels: boolean;
   tracks: TrackMaps;
@@ -86,11 +98,33 @@ function webglSupported(): boolean {
   }
 }
 
+const QUALITY_KEY = 'dstr-quality';
+
+/** Manual escape hatch: `?quality=lite|full` is remembered across reloads. */
+function qualityOverride(): boolean | null {
+  try {
+    const query = new URLSearchParams(window.location.search).get('quality');
+    if (query === 'lite' || query === 'full') {
+      localStorage.setItem(QUALITY_KEY, query);
+      return query === 'lite';
+    }
+    const saved = localStorage.getItem(QUALITY_KEY);
+    if (saved === 'lite') return true;
+    if (saved === 'full') return false;
+  } catch {
+    // Storage can be blocked (private mode); fall back to auto-detection.
+  }
+  return null;
+}
+
 /**
- * Headless CI runners and GPU-less machines render WebGL in software (SwiftShader/llvmpipe).
- * Detect that so the scene can drop costly shaders and resolution and stay interactive.
+ * Headless CI runners and GPU-less machines render WebGL in software (SwiftShader,
+ * llvmpipe, WARP, Microsoft Basic Render Driver). Detect that so the scene can
+ * lower resolution and skip costly derived maps while keeping the same look.
  */
 function detectSoftwareRenderer(): boolean {
+  const override = qualityOverride();
+  if (override !== null) return override;
   try {
     const c = document.createElement('canvas');
     const gl = (c.getContext('webgl2') || c.getContext('webgl')) as WebGL2RenderingContext | null;
@@ -100,7 +134,7 @@ function detectSoftwareRenderer(): boolean {
       ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
       : String(gl.getParameter(gl.RENDERER));
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /swiftshader|llvmpipe|softpipe|software/i.test(name);
+    return /swiftshader|llvmpipe|softpipe|software|basic render driver|\bwarp\b|mesa offscreen/i.test(name);
   } catch {
     return false;
   }
@@ -207,133 +241,110 @@ function Starfield({ radius }: { radius: number }) {
   );
 }
 
-let closeupGlowTexture: THREE.CanvasTexture | null = null;
+let closeupSunTexture: THREE.CanvasTexture | null = null;
 
-/** Soft warm glow used for the distant Sun in the model close-up. */
-function getCloseupGlowTexture(): THREE.CanvasTexture {
-  if (closeupGlowTexture) return closeupGlowTexture;
+/** Sun disc + halo used in the model close-up; the disc edge sits at 48% of the sprite radius. */
+export const CLOSEUP_SUN_DISC_RATIO = 0.48;
+function getCloseupSunTexture(): THREE.CanvasTexture {
+  if (closeupSunTexture) return closeupSunTexture;
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, 'rgba(255,242,220,0.96)');
-  g.addColorStop(0.09, 'rgba(255,228,187,0.72)');
-  g.addColorStop(0.28, 'rgba(250,198,136,0.25)');
-  g.addColorStop(0.62, 'rgba(214,148,92,0.06)');
+  g.addColorStop(0, 'rgba(255,252,242,1)');
+  g.addColorStop(0.36, 'rgba(255,244,214,1)');
+  g.addColorStop(0.45, 'rgba(255,230,182,0.98)');
+  g.addColorStop(0.48, 'rgba(255,214,156,0.82)');
+  g.addColorStop(0.56, 'rgba(255,190,124,0.28)');
+  g.addColorStop(0.72, 'rgba(236,158,96,0.08)');
   g.addColorStop(1, 'rgba(180,120,70,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
-  closeupGlowTexture = new THREE.CanvasTexture(canvas);
-  closeupGlowTexture.colorSpace = THREE.SRGBColorSpace;
-  return closeupGlowTexture;
+  closeupSunTexture = new THREE.CanvasTexture(canvas);
+  closeupSunTexture.colorSpace = THREE.SRGBColorSpace;
+  return closeupSunTexture;
+}
+
+interface BackdropBody {
+  /** Unit direction from the probe toward the body, in three.js world axes. */
+  direction: [number, number, number];
+  /** Real angular radius of the body as seen from the probe, in radians. */
+  angularRadius: number;
 }
 
 interface CloseupBackdropProps {
   target: [number, number, number];
   radius: number;
-  sunDirection: [number, number, number];
-  earthDirection: [number, number, number];
+  sun: BackdropBody;
+  earth: BackdropBody;
   earthTextures: Record<string, THREE.Texture>;
   earthDetail?: PlanetDetailMaps;
   lite?: boolean;
 }
 
 /**
- * A quiet deep-space backdrop for the model close-up: a distant Earth and a
- * soft solar glow kept behind the model. Their left/right placement follows
- * the real direction of Earth and the Sun as seen from the probe, so the
- * context stays truthful without adding orbital clutter.
+ * Deep-space backdrop for the model close-up. Earth and the Sun sit at fixed
+ * world directions from the probe (not glued to the camera) and are drawn at
+ * their real angular sizes, so a probe near the Sun sees a large Sun and a
+ * sub-pixel Earth, while a cislunar probe sees a large Earth.
  */
 function CloseupBackdrop({
   target,
   radius,
-  sunDirection,
-  earthDirection,
+  sun,
+  earth,
   earthTextures,
   earthDetail,
   lite = false,
 }: CloseupBackdropProps) {
-  const { camera, size } = useThree();
-  const earthRef = useRef<THREE.Group>(null);
-  const sunRef = useRef<THREE.Sprite>(null);
-  const targetV = useMemo(() => new THREE.Vector3(), []);
-  const fwd = useMemo(() => new THREE.Vector3(), []);
-  const right = useMemo(() => new THREE.Vector3(), []);
-  const up = useMemo(() => new THREE.Vector3(), []);
-  const sunV = useMemo(() => new THREE.Vector3(), []);
-  const earthV = useMemo(() => new THREE.Vector3(), []);
-  const earthOffset = useMemo(() => new THREE.Vector3(), []);
-  const sunOffset = useMemo(() => new THREE.Vector3(), []);
-  const glow = useMemo(() => getCloseupGlowTexture(), []);
-
-  useFrame(() => {
-    const earth = earthRef.current;
-    const sun = sunRef.current;
-    if (!earth || !sun) return;
-    const cam = camera as THREE.PerspectiveCamera;
-    const aspect = Math.max(0.35, size.width / Math.max(1, size.height));
-    const halfV = THREE.MathUtils.degToRad((cam.fov || 40) / 2);
-    const halfH = Math.atan(Math.tan(halfV) * aspect);
-    targetV.set(target[0], target[1], target[2]);
-    sunV.set(sunDirection[0], sunDirection[1], sunDirection[2]);
-    earthV.set(earthDirection[0], earthDirection[1], earthDirection[2]);
-    if (sunV.lengthSq() < 1e-10) sunV.set(0, 0.4, 1);
-    if (earthV.lengthSq() < 1e-10) earthV.set(1, 0, 0);
-    sunV.normalize();
-    earthV.normalize();
-
-    fwd.copy(targetV).sub(cam.position).normalize();
-    right.setFromMatrixColumn(cam.matrixWorld, 0).normalize();
-    up.setFromMatrixColumn(cam.matrixWorld, 1).normalize();
-
+  const glow = useMemo(() => getCloseupSunTexture(), []);
+  const layout = useMemo(() => {
     const R = Math.max(radius, 1e-4);
-    const D = R * 16;
-    const xOff = Math.tan(Math.min(halfH * 0.72, 0.42)) * D;
-    const yOff = Math.tan(Math.min(halfV * 0.28, 0.13)) * D;
-
-    const eSide = earthV.dot(right) >= 0 ? 1 : -1;
-    const eLift = earthV.dot(up) >= 0 ? 1 : -1;
-    earthOffset
-      .copy(targetV)
-      .addScaledVector(fwd, D)
-      .addScaledVector(right, eSide * xOff)
-      .addScaledVector(up, eLift * yOff);
-    earth.position.copy(earthOffset);
-
-    let sSide = sunV.dot(right) >= 0 ? 1 : -1;
-    if (sSide === eSide) sSide = -eSide;
-    sunOffset
-      .copy(targetV)
-      .addScaledVector(fwd, D * 1.18)
-      .addScaledVector(right, sSide * xOff * 1.1)
-      .addScaledVector(up, yOff * 1.7);
-    sun.position.copy(sunOffset);
-    const sunSize = R * 10.5;
-    sun.scale.set(sunSize, sunSize, 1);
-  });
+    // Far enough that camera parallax is small, close enough to stay inside the frustum.
+    const D = R * 100;
+    const targetV = new THREE.Vector3(target[0], target[1], target[2]);
+    const sunDir = new THREE.Vector3(...sun.direction);
+    if (sunDir.lengthSq() < 1e-12) sunDir.set(0, 0.4, 1);
+    sunDir.normalize();
+    const earthDir = new THREE.Vector3(...earth.direction);
+    if (earthDir.lengthSq() < 1e-12) earthDir.set(1, 0, 0);
+    earthDir.normalize();
+    const minAngular = 0.0006; // keep a faint point visible at extreme distances
+    const earthAngular = Math.max(earth.angularRadius, minAngular);
+    const sunAngular = Math.max(sun.angularRadius, 0.001);
+    const earthRadius = D * Math.tan(earthAngular);
+    const sunHalfSize = (D * Math.tan(sunAngular)) / CLOSEUP_SUN_DISC_RATIO;
+    return {
+      earthPosition: targetV.clone().addScaledVector(earthDir, D),
+      sunPosition: targetV.clone().addScaledVector(sunDir, D),
+      earthRadius,
+      sunHalfSize,
+      sunDir: [sunDir.x, sunDir.y, sunDir.z] as [number, number, number],
+    };
+  }, [target, radius, sun, earth]);
 
   return (
     <>
-      <group ref={earthRef}>
+      <group position={layout.earthPosition}>
         <PlanetBody
           visual={BODY_VISUALS.earth}
-          radius={radius * 0.58}
+          radius={layout.earthRadius}
           timeMs={0}
           textures={earthTextures}
           detail={earthDetail}
-          sunDir={sunDirection}
+          sunDir={layout.sunDir}
           forceFallback={!earthTextures[BODY_VISUALS.earth.texture]}
           lite={lite}
         />
       </group>
-      <sprite ref={sunRef}>
+      <sprite position={layout.sunPosition} scale={[layout.sunHalfSize * 2, layout.sunHalfSize * 2, 1]}>
         <spriteMaterial
           map={glow}
-          color="#ffe8c8"
+          color="#fff4dc"
           transparent
-          opacity={0.58}
+          opacity={0.95}
           depthWrite={false}
           blending={THREE.AdditiveBlending}
           toneMapped={false}
@@ -476,6 +487,7 @@ export interface InspectTarget {
 
 interface RigProps {
   fitRadius: number;
+  focusKey: string;
   frame: FrameKind;
   preset: PresetKind;
   scaleMode: ScaleMode;
@@ -490,6 +502,7 @@ interface RigProps {
 
 function CameraRig({
   fitRadius,
+  focusKey,
   frame,
   preset,
   scaleMode,
@@ -526,10 +539,10 @@ function CameraRig({
       target,
       tolerance: Math.max(fitRadius * 0.004, 1e-5),
     };
-    cam.near = Math.max(1e-4, fitRadius * 0.002);
-    cam.far = Math.max(1e5, fitRadius * 120);
+    cam.near = Math.max(1e-5, fitRadius * 0.0005);
+    cam.far = Math.max(1e5, fitRadius * 200);
     cam.updateProjectionMatrix();
-  }, [fitRadius, frame, preset, scaleMode, resetNonce, size.width, size.height, camera, inspectActive]);
+  }, [fitRadius, focusKey, frame, preset, scaleMode, resetNonce, size.width, size.height, camera, inspectActive]);
 
   useEffect(() => {
     if (!inspect) return;
@@ -551,6 +564,9 @@ function CameraRig({
       target,
       tolerance: Math.max(dist * 0.012, 1e-5),
     };
+    cam.near = Math.max(1e-5, inspect.radius * 0.002);
+    cam.far = Math.max(1e4, inspect.radius * 400);
+    cam.updateProjectionMatrix();
     // Trigger only when the inspected probe (or viewport) changes, not every clock tick.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inspect?.id, camera, controlsRef, size.width, size.height]);
@@ -608,20 +624,7 @@ function CameraRig({
       return;
     }
 
-    const insp = inspectRef.current;
-    if (insp) {
-      // Keep a close-up locked on the probe while leaving OrbitControls free to orbit/zoom.
-      const dest = new THREE.Vector3(...insp.position);
-      const shift = dest.sub(ctr.target).multiplyScalar(step);
-      if (shift.lengthSq() > 0) {
-        ctr.target.add(shift);
-        camera.position.add(shift);
-        ctr.update();
-      }
-      return;
-    }
-
-    if (follow && followTarget) {
+    if (!inspectRef.current && follow && followTarget) {
       const dest = new THREE.Vector3(...toThree(followTarget));
       const shift = dest.sub(ctr.target).multiplyScalar(step);
       if (shift.lengthSq() > 0) {
@@ -634,7 +637,8 @@ function CameraRig({
   return null;
 }
 
-interface SceneContentProps extends Omit<Props, 'frame' | 'preset' | 'scaleMode' | 'showLabels'> {
+interface SceneContentProps
+  extends Omit<Props, 'frame' | 'preset' | 'scaleMode' | 'sizeMode' | 'showLabels'> {
   view: FrameView;
   fitRadius: number;
   selectedId: string | null;
@@ -643,6 +647,7 @@ interface SceneContentProps extends Omit<Props, 'frame' | 'preset' | 'scaleMode'
   frame: FrameKind;
   preset: PresetKind;
   scaleMode: ScaleMode;
+  sizeMode: SizeMode;
   showAllTracks: boolean;
   tracks: TrackMaps;
   follow: boolean;
@@ -670,6 +675,7 @@ function SceneContent(props: SceneContentProps) {
     frame,
     preset,
     scaleMode,
+    sizeMode,
     showAllTracks,
     tracks,
     view,
@@ -688,7 +694,19 @@ function SceneContent(props: SceneContentProps) {
   const atEarthMoon = frame === 'earthMoon';
   const isolated = inspectId !== null;
   const compressed = view.compressed;
-  const texIds = useMemo(() => textureIdsForFrame(frame, preset, isolated), [frame, preset, isolated]);
+  const systemId = useAppStore((s) => s.systemId);
+  const moonId = useAppStore((s) => s.moonId);
+  const focusMoon = moonId ? moonFocusFor(moonId) : null;
+  const focusSystem = !focusMoon && systemId ? buildPlanetSystemLayout(systemId, time, sizeMode) : null;
+  const focusActive = Boolean(focusMoon || focusSystem);
+  const focusKey = focusMoon ? `moon:${moonId}` : focusSystem ? `system:${systemId}` : 'map';
+  const sceneFitRadius = focusMoon ? focusMoon.fitRadius : focusSystem ? focusSystem.fitRadius : fitRadius;
+  const texIds = useMemo(() => {
+    if (isolated) return ['earth'];
+    if (focusMoon) return BODY_VISUALS[focusMoon.def.id]?.texture ? [focusMoon.def.id] : [];
+    if (focusSystem) return [focusSystem.planetId];
+    return textureIdsForFrame(frame, preset, isolated);
+  }, [frame, preset, isolated, focusMoon?.def.id, focusSystem?.planetId]);
   const { textures, details, ready: texturesReady } = useSolarTextures(texIds, !softwareGL);
 
   const orbitLines = useMemo(
@@ -717,6 +735,18 @@ function SceneContent(props: SceneContentProps) {
     const [x, y, z] = toThree([-earth.pos[0], -earth.pos[1], -earth.pos[2]]);
     return new THREE.Vector3(x, y, z).normalize();
   }, [earth]);
+
+  const focusParentPos = focusMoon
+    ? state.bodies[focusMoon.parentId]?.pos ?? null
+    : focusSystem
+      ? state.bodies[focusSystem.planetId]?.pos ?? null
+      : null;
+  let focusSunDir: [number, number, number] = [0, 0.35, 1];
+  if (focusParentPos && len(focusParentPos) > 1e-9) {
+    const d = toThree(scale(focusParentPos, -1));
+    const l = Math.hypot(d[0], d[1], d[2]) || 1;
+    focusSunDir = [d[0] / l, d[1] / l, d[2] / l];
+  }
 
   const clipKeyFor = (track: Track): number => {
     if (time >= track.end - 1.5 * DAY_MS) return 0;
@@ -767,14 +797,39 @@ function SceneContent(props: SceneContentProps) {
     .filter((b) => (atEarthMoon ? b.def.id === 'earth' || b.def.id === 'moon' : b.def.id !== 'moon'))
     .map((b) => ({ id: b.def.id, position: toThree(b.display) }));
   const sizeFactor = bodyVisualScale(compressed, preset);
+  const satelliteItems = atEarthMoon
+    ? []
+    : view.bodies.flatMap((b) => {
+        const defs = SATELLITES_BY_PARENT[b.def.id];
+        const parentVisual = BODY_VISUALS[b.def.id];
+        if (!defs || !parentVisual) return [];
+        const parentPos = toThree(b.display);
+        const parentRadius = fitRadius * solarBodyFraction(b.def.id, sizeMode) * sizeFactor;
+        return defs.map((sat) => {
+          const dir = satelliteOffsetThree(sat, time, parentVisual.obliquityDeg);
+          const orbitR = parentRadius * satelliteOrbitFactor(sat, parentVisual.radiusKm, sizeMode);
+          return {
+            id: sat.id,
+            position: [
+              parentPos[0] + dir[0] * orbitR,
+              parentPos[1] + dir[1] * orbitR,
+              parentPos[2] + dir[2] * orbitR,
+            ] as [number, number, number],
+            radius: parentRadius * satelliteRadiusFactor(sat, parentVisual.radiusKm, sizeMode),
+          };
+        });
+      });
 
   const sunDirArr: [number, number, number] = [sunDirThree.x, sunDirThree.y, sunDirThree.z];
 
   const inspectSpec = inspectId ? probeModelFor(inspectId) : null;
-  const inspectItem = inspectId ? probeItems.find((p) => p.state.mission.id === inspectId) : undefined;
+  const inspectItem = inspectId ? view.probes.find((p) => p.state.mission.id === inspectId) : undefined;
+  const selectedProbeItem = selectedId
+    ? view.probes.find((p) => p.state.mission.id === selectedId) ?? null
+    : null;
   let inspect: InspectTarget | null = null;
-  let inspectSunDir: [number, number, number] = [0, 0.4, 1];
-  let inspectEarthDir: [number, number, number] = [1, 0, 0];
+  let inspectSun: BackdropBody = { direction: [0, 0.4, 1], angularRadius: 0.00465 };
+  let inspectEarth: BackdropBody = { direction: [1, 0, 0], angularRadius: 0 };
   if (inspectId && inspectSpec && inspectItem) {
     const position = toThree(inspectItem.display);
     const aimDir = probeAimDirection(inspectSpec.aim, position, toThree(view.earthDisplay), sunDirArr, frame);
@@ -784,26 +839,38 @@ function SceneContent(props: SceneContentProps) {
       radius: probeModelWorldBounds(fitRadius, inspectSpec, 'selected') * inspectSpec.closeup,
       offsetDir: probeShowcaseViewDir(inspectSpec, aimDir),
     };
-    const earthPos = toThree(view.earthDisplay);
-    const ex = earthPos[0] - position[0];
-    const ey = earthPos[1] - position[1];
-    const ez = earthPos[2] - position[2];
-    const el = Math.hypot(ex, ey, ez);
-    if (el > 1e-9) inspectEarthDir = [ex / el, ey / el, ez / el];
-    if (frame === 'solar') {
-      const sl = Math.hypot(position[0], position[1], position[2]);
-      if (sl > 1e-9) inspectSunDir = [-position[0] / sl, -position[1] / sl, -position[2] / sl];
-    } else {
-      inspectSunDir = sunDirArr;
+    // Use the probe's real heliocentric state rather than the display-space
+    // position (which is compressed in the default distance mode).
+    const probeAU = inspectItem.state.pos;
+    const earthVecAU = sub(view.earthHelio, probeAU);
+    const sunVecAU = scale(probeAU, -1);
+    const earthAU = len(earthVecAU);
+    const sunAU = len(sunVecAU);
+    if (earthAU > 1e-12) {
+      const e3 = toThree(earthVecAU);
+      inspectEarth = {
+        direction: [e3[0] / earthAU, e3[1] / earthAU, e3[2] / earthAU],
+        angularRadius: Math.asin(Math.min(1, BODY_VISUALS.earth.radiusKm / (earthAU * AU_KM))),
+      };
+    }
+    if (sunAU > 1e-12) {
+      const s3 = toThree(sunVecAU);
+      inspectSun = {
+        direction: [s3[0] / sunAU, s3[1] / sunAU, s3[2] / sunAU],
+        angularRadius: Math.asin(Math.min(1, BODY_VISUALS.sun.radiusKm / (sunAU * AU_KM))),
+      };
     }
   }
+
+  const starfieldRadius = isolated && inspect ? Math.max(inspect.radius * 150, sceneFitRadius * 45) : sceneFitRadius * 45;
 
   return (
     <>
       <CameraBridge cameraRef={cameraRef} />
-      <SunLightEmitter enabled={!atEarthMoon && !isolated} />
+      <SunLightEmitter enabled={!atEarthMoon && !isolated && !focusActive} />
       <CameraRig
-        fitRadius={fitRadius}
+        fitRadius={sceneFitRadius}
+        focusKey={focusKey}
         frame={frame}
         preset={preset}
         scaleMode={scaleMode}
@@ -815,25 +882,25 @@ function SceneContent(props: SceneContentProps) {
         safeShift={safeShift}
         zoomRatioRef={zoomRatioRef}
       />
-      <OrbitControls
+      <TrackballControls
         ref={controlsRef as never}
         makeDefault
-        enableDamping
-        dampingFactor={0.08}
-        rotateSpeed={0.68}
-        zoomSpeed={0.9}
-        panSpeed={0.8}
-        minDistance={fitRadius * 0.06}
-        maxDistance={fitRadius * 11}
+        rotateSpeed={1.35}
+        zoomSpeed={1.15}
+        panSpeed={0.9}
+        staticMoving={false}
+        dynamicDampingFactor={0.16}
+        minDistance={inspect ? inspect.radius * 0.8 : sceneFitRadius * 0.004}
+        maxDistance={inspect ? inspect.radius * 40 : sceneFitRadius * 30}
       />
 
-      <Starfield radius={fitRadius * 45} />
+      <Starfield radius={starfieldRadius} />
       {isolated && inspect && (
         <CloseupBackdrop
           target={inspect.position}
           radius={inspect.radius}
-          sunDirection={inspectSunDir}
-          earthDirection={inspectEarthDir}
+          sun={inspectSun}
+          earth={inspectEarth}
           earthTextures={textures}
           earthDetail={details.earth}
           lite={softwareGL}
@@ -841,6 +908,7 @@ function SceneContent(props: SceneContentProps) {
       )}
 
       {!isolated &&
+        !focusActive &&
         !atEarthMoon &&
         orbitLines.map((ring) => (
           <Line
@@ -852,7 +920,7 @@ function SceneContent(props: SceneContentProps) {
             opacity={ring.id === 'earth' ? 0.42 : 0.24}
           />
         ))}
-      {!isolated && atEarthMoon && moonOrbit.length > 2 && (
+      {!isolated && !focusActive && atEarthMoon && moonOrbit.length > 2 && (
         <Line
           points={moonOrbit}
           color="#b9c2be"
@@ -866,7 +934,29 @@ function SceneContent(props: SceneContentProps) {
       )}
 
       {!isolated &&
-        (atEarthMoon ? (
+        (focusActive ? (
+          texturesReady &&
+          (focusMoon ? (
+            <MoonFocusBodies
+              key={`moon-${focusMoon.def.id}`}
+              def={focusMoon.def}
+              timeMs={time}
+              textures={textures}
+              sunDir={focusSunDir}
+              lite={softwareGL}
+            />
+          ) : focusSystem ? (
+            <PlanetSystemBodies
+              key={`system-${focusSystem.planetId}`}
+              layout={focusSystem}
+              timeMs={time}
+              textures={textures}
+              details={details}
+              sunDir={focusSunDir}
+              lite={softwareGL}
+            />
+          ) : null)
+        ) : atEarthMoon ? (
           texturesReady && (
             <EarthMoonBodies
               key="em"
@@ -884,8 +974,10 @@ function SceneContent(props: SceneContentProps) {
             <SolarBodies
               key="solar"
               bodies={solarBodies}
+              satellites={satelliteItems}
               fitRadius={fitRadius}
               sizeFactor={sizeFactor}
+              sizeMode={sizeMode}
               timeMs={time}
               textures={textures}
               details={details}
@@ -895,7 +987,7 @@ function SceneContent(props: SceneContentProps) {
         ))}
 
       <ProbeModels
-        item={selectedId ? probeItems.find((p) => p.state.mission.id === selectedId) ?? null : null}
+        item={selectedProbeItem}
         fitRadius={fitRadius}
         frame={frame}
         earthPosition={toThree(view.earthDisplay)}
@@ -906,6 +998,7 @@ function SceneContent(props: SceneContentProps) {
       />
 
       {!isolated &&
+        !focusActive &&
         historyItems.map((h) => (
           <HistoryTrackLine
             key={`hist-${h.track.id}`}
@@ -921,6 +1014,7 @@ function SceneContent(props: SceneContentProps) {
         ))}
 
       {!isolated &&
+        !focusActive &&
         recent.map((r) => (
           <group key={`recent-${r.id}`}>
             {r.past.length > 1 && (
@@ -964,12 +1058,11 @@ interface OverlayProps {
   fitRadius: number;
   frame: FrameKind;
   preset: PresetKind;
+  sizeMode: SizeMode;
   selectedId: string | null;
   hoverId: string | null;
   matchIds: Set<string>;
   showLabels: boolean;
-  /** Mission id whose 3D model is currently replacing its glyph. */
-  modelReadyId: string | null;
   onSelect: (id: string | null) => void;
   onHover: (id: string | null) => void;
   onEnterEarthMoon: () => void;
@@ -983,18 +1076,20 @@ function MarkerOverlay({
   fitRadius,
   frame,
   preset,
+  sizeMode,
   selectedId,
   hoverId,
   matchIds,
   showLabels,
-  modelReadyId,
   onSelect,
   onHover,
   onEnterEarthMoon,
   onClusterZoom,
   zoomRatioRef,
 }: OverlayProps) {
+  const bodyFilter = useAppStore((s) => s.bodyFilter);
   const layerRef = useRef<HTMLDivElement>(null);
+  const bodyHitsRef = useRef<Array<{ id: string; x: number; y: number; r: number; on: boolean }>>([]);
   const clusterLayerRef = useRef<HTMLDivElement>(null);
   const clusterPoolRef = useRef<HTMLButtonElement[]>([]);
   const clusterDataRef = useRef<Array<{ ids: string[] }>>([]);
@@ -1006,11 +1101,11 @@ function MarkerOverlay({
   const hoverRef = useRef(hoverId);
   hoverRef.current = hoverId;
   const probeInfoRef = useRef(
-    new Map<string, { label: string; matched: boolean; hasModel: boolean; approx: boolean }>(),
+    new Map<string, { label: string; matched: boolean; approx: boolean }>(),
   );
   const atEarthMoon = frame === 'earthMoon';
-  const earthRadius = fitRadius * 0.048;
-  const moonRadius = fitRadius * 0.017;
+  const earthRadius = fitRadius * earthMoonBodyFraction('earth');
+  const moonRadius = fitRadius * earthMoonBodyFraction('moon');
 
   const bodyItems = view.bodies.filter((b) =>
     atEarthMoon ? b.def.id === 'earth' || b.def.id === 'moon' : b.def.id !== 'moon',
@@ -1019,12 +1114,12 @@ function MarkerOverlay({
     (item) => item.state.available && len(item.display) <= fitRadius * 1.04,
   );
   const moonDisplay = atEarthMoon ? view.bodies.find((b) => b.def.id === 'moon')?.display : undefined;
-  const sizeFactor = bodyVisualScale(view.compressed, preset);
+  const sizeFactor = atEarthMoon ? 1 : bodyVisualScale(view.compressed, preset);
   const bodyRadius = new Map<string, number>();
   for (const b of bodyItems) {
     const vis = BODY_VISUALS[b.def.id];
     if (!vis) continue;
-    const r = atEarthMoon ? vis.emVizRadius ?? vis.vizRadius : vis.vizRadius;
+    const r = atEarthMoon ? earthMoonBodyFraction(b.def.id) : solarBodyFraction(b.def.id, sizeMode);
     bodyRadius.set(`body:${b.def.id}`, fitRadius * r * sizeFactor);
   }
   const bodyRadiusRef = useRef(bodyRadius);
@@ -1053,8 +1148,10 @@ function MarkerOverlay({
           : `月球 · ${moonClusterNames.length} 个探测器`;
 
   const anchors: Record<string, Vec3> = {};
+  const bodyWorld: Record<string, Vec3> = {};
   for (const b of bodyItems) {
     const pos = toThree(b.display);
+    bodyWorld[b.def.id] = pos;
     if (atEarthMoon) {
       const lift = b.def.id === 'earth' ? earthRadius * 1.35 : moonRadius * 2.0;
       anchors[`body:${b.def.id}`] = [pos[0], pos[1] + lift, pos[2]];
@@ -1067,15 +1164,16 @@ function MarkerOverlay({
   }
   const anchorsRef = useRef(anchors);
   anchorsRef.current = anchors;
+  const bodyWorldRef = useRef(bodyWorld);
+  bodyWorldRef.current = bodyWorld;
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
-  const probeInfo = new Map<string, { label: string; matched: boolean; hasModel: boolean; approx: boolean }>();
+  const probeInfo = new Map<string, { label: string; matched: boolean; approx: boolean }>();
   for (const item of probeItems) {
     const id = item.state.mission.id;
     probeInfo.set(id, {
       label: `${item.state.approx ? '≈ ' : ''}${item.state.mission.labelZh ?? item.state.mission.nameZh}`,
       matched: matchIds.has(id),
-      hasModel: modelReadyId === id,
       approx: item.state.approx,
     });
   }
@@ -1097,6 +1195,7 @@ function MarkerOverlay({
       const fov = (cam as THREE.PerspectiveCamera).fov ?? 40;
       const focal = H / (2 * Math.tan((fov * Math.PI) / 360));
       const screen = new Map<string, { x: number; y: number; on: boolean }>();
+      const bodyHits: Array<{ id: string; x: number; y: number; r: number; on: boolean }> = [];
       for (const [key, el] of nodesRef.current) {
         const pos = map[key];
         if (!pos) {
@@ -1105,13 +1204,14 @@ function MarkerOverlay({
           continue;
         }
         const worldR = radii.get(key);
+        let px = 0;
         if (worldR !== undefined) {
           const dist = Math.hypot(
             pos[0] - cam.position.x,
             pos[1] - cam.position.y,
             pos[2] - cam.position.z,
           );
-          const px = (worldR * focal) / Math.max(dist, 1e-6);
+          px = (worldR * focal) / Math.max(dist, 1e-6);
           el.style.setProperty('--label-offset', `${Math.min(Math.max(px + 8, 9), 160).toFixed(1)}px`);
         }
         v.set(pos[0], pos[1], pos[2]).project(cam);
@@ -1126,6 +1226,23 @@ function MarkerOverlay({
         }
         screen.set(key, { x, y, on: visible });
       }
+      // Body clicks use the real body centres (Earth–Moon labels are lifted above their body).
+      for (const [id, pos] of Object.entries(bodyWorldRef.current)) {
+        const worldR = radii.get(`body:${id}`);
+        if (worldR === undefined) continue;
+        const dist = Math.hypot(
+          pos[0] - cam.position.x,
+          pos[1] - cam.position.y,
+          pos[2] - cam.position.z,
+        );
+        const px = (worldR * focal) / Math.max(dist, 1e-6);
+        v.set(pos[0], pos[1], pos[2]).project(cam);
+        const x = (v.x * 0.5 + 0.5) * W;
+        const y = (-v.y * 0.5 + 0.5) * H;
+        const visible = v.z > -1 && v.z < 1 && x > -120 && x < W + 120 && y > -80 && y < H + 80;
+        bodyHits.push({ id, x, y, r: px, on: visible });
+      }
+      bodyHitsRef.current = bodyHits;
 
       const sel = selectedRef.current;
       const hov = hoverRef.current;
@@ -1151,7 +1268,15 @@ function MarkerOverlay({
         });
       }
       const clusters = clusterScreenPoints(clusterInputs, 26);
-      const multi = clusters.filter((c) => c.ids.length > 1);
+      const multi = placeClusterBadges(
+        clusters.filter((c) => c.ids.length > 1),
+        bodyHits
+          .filter((b) => b.on)
+          .map((b) => ({ id: b.id, x: b.x, y: b.y, r: Math.max(b.r, 3) })),
+        48,
+        22,
+        2,
+      );
       const clustered = new Set(multi.flatMap((c) => c.ids));
       for (const [key, s] of screen) {
         if (!key.startsWith('probe:') || !s.on) continue;
@@ -1205,7 +1330,7 @@ function MarkerOverlay({
       const selPos = sel ? screen.get(`probe:${sel}`) : undefined;
       for (const [key, el] of nodesRef.current) {
         if (!key.startsWith('body:')) continue;
-        const label = el.querySelector<HTMLElement>('.m3-label, .mk-local');
+        const label = el.querySelector<HTMLElement>('.m3-body-wrap, .mk-local');
         if (!label) continue;
         const bodyPos = screen.get(key);
         const hide =
@@ -1240,7 +1365,7 @@ function MarkerOverlay({
         const isHover = id === hov;
         const eligible =
           !!s?.on && !clustered.has(id) && (isSel || isHover || (showAll && zoomedIn && meta.matched));
-        const labelX = (s?.x ?? 0) + (meta.hasModel ? 6 : 5);
+        const labelX = (s?.x ?? 0) + 5;
         const labelY = (s?.y ?? 0) - 8;
         const w = Math.min(320, meta.label.length * 13 + 8);
         candidates.push({
@@ -1276,6 +1401,59 @@ function MarkerOverlay({
     return () => cancelAnimationFrame(raf);
   }, [cameraRef, zoomRatioRef]);
 
+  // Clicking the actual planet body (screen-space projection, not its label)
+  // enters that planet system; drags still belong to TrackballControls.
+  useEffect(() => {
+    const host = layerRef.current?.parentElement;
+    if (!host) return;
+    let down: { x: number; y: number; ignore: boolean; probe: boolean } | null = null;
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const clusterOrControl = !!target?.closest(
+        '.m3-cluster, .view3d-controls, .scene-toolbar, .system-nav, .timebar, .inspect-hud, .detail-panel, .mission-list, .popover-panel, a, input, select, textarea',
+      );
+      const probe = !!target?.closest('.m3-probe');
+      const otherButton = !!target?.closest('button, [role="button"]') && !probe;
+      down = { x: e.clientX, y: e.clientY, ignore: clusterOrControl || otherButton, probe };
+    };
+    const onUp = (e: PointerEvent) => {
+      const start = down;
+      down = null;
+      if (!start || start.ignore) return;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+      const rect = host.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const touch = e.pointerType === 'touch';
+      let best: { id: string } | null = null;
+      let bestD = Infinity;
+      for (const h of bodyHitsRef.current) {
+        if (!h.on) continue;
+        // When a probe glyph overlaps a planet, only the visible sphere itself
+        // wins; clicks elsewhere on the glyph still select the probe.
+        const limit = start.probe
+          ? Math.max(h.r + 1, 4)
+          : Math.max(h.r + 8, touch ? 24 : 16);
+        const d = Math.hypot(h.x - x, h.y - y);
+        if (d <= limit && d < bestD) {
+          best = h;
+          bestD = d;
+        }
+      }
+      if (!best) return;
+      const store = useAppStore.getState();
+      if (SATELLITE_BY_ID[best.id]) store.enterMoon(best.id);
+      else store.enterSystem(best.id);
+    };
+    host.addEventListener('pointerdown', onDown);
+    host.addEventListener('pointerup', onUp);
+    return () => {
+      host.removeEventListener('pointerdown', onDown);
+      host.removeEventListener('pointerup', onUp);
+    };
+  }, []);
+
   const register = (key: string) => (el: HTMLDivElement | null) => {
     if (el) nodesRef.current.set(key, el);
     else nodesRef.current.delete(key);
@@ -1290,45 +1468,21 @@ function MarkerOverlay({
         if (atEarthMoon) {
           const text = id === 'moon' && moonClusterText ? moonClusterText : b.def.nameZh;
           return (
-            <div key={key} ref={register(key)} className="mk-anchor">
+            <div key={key} ref={register(key)} className="mk-anchor" data-body-id={id}>
               <div className={`mk-local ${id}`}>{text}</div>
             </div>
           );
         }
-        if (id === 'earth') {
-          return (
-            <div key={key} ref={register(key)} className="mk-anchor">
-              <button
-                type="button"
-                className="m3-earth-hit earth-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEnterEarthMoon();
-                }}
-                aria-label="地球，点击进入地月系"
-                title="点击进入地月系"
-              >
-                <span className="m3-label">地球</span>
-              </button>
-            </div>
-          );
-        }
-        if (id === 'sun') {
-          return (
-            <div key={key} ref={register(key)} className="mk-anchor">
-              <div className="m3-body-wrap sun">
-                <span className="m3-label">太阳</span>
-              </div>
-            </div>
-          );
-        }
         const majorBody = ['jupiter', 'saturn', 'uranus', 'neptune', 'pluto'].includes(id);
-        const labelOn = preset === 'inner' || majorBody;
+        const labelOn = id === 'sun' || id === 'earth' || preset === 'inner' || majorBody;
+        const active = !!bodyFilter && bodySystemId(id) === bodyFilter;
         return (
-          <div key={key} ref={register(key)} className="mk-anchor">
-            <div className="m3-body-wrap planet">
-              {labelOn && <span className="m3-label">{b.def.nameZh}</span>}
-            </div>
+          <div key={key} ref={register(key)} className="mk-anchor" data-body-id={id}>
+            {labelOn && (
+              <div className={`m3-body-wrap ${id === 'sun' ? 'sun' : 'planet'} ${active ? 'is-active' : ''}`}>
+                <span className="m3-label">{b.def.nameZh}</span>
+              </div>
+            )}
           </div>
         );
       })}
@@ -1345,9 +1499,8 @@ function MarkerOverlay({
         const approx = p.approx;
         const nearMoonCluster =
           atEarthMoon && !!moonDisplay && len(sub(item.display, moonDisplay)) < clusterKm;
-        const hasModel = modelReadyId === id;
         const labelText = `${approx ? '≈ ' : ''}${m.labelZh ?? m.nameZh}`;
-        const cls = `m3-probe ${isSel ? 'is-sel' : ''} ${isHover ? 'is-hover' : ''} ${dim ? 'is-dim' : ''} ${approx ? 'is-approx' : ''} ${hasModel ? 'has-model' : ''}`;
+        const cls = `m3-probe ${isSel ? 'is-sel' : ''} ${isHover ? 'is-hover' : ''} ${dim ? 'is-dim' : ''} ${approx ? 'is-approx' : ''}`;
         return (
           <div key={key} ref={register(key)} className="mk-anchor">
             <button
@@ -1365,9 +1518,7 @@ function MarkerOverlay({
               }}
             >
               <span className="m3-halo" aria-hidden="true" />
-              {!hasModel && (
-                <ProbeGlyph kind={glyph} size={isSel ? 17 : 14} className="m3-glyph" approx={approx} />
-              )}
+              <ProbeGlyph kind={glyph} size={isSel ? 17 : 14} className="m3-glyph" approx={approx} />
               <span className="m3-label" style={{ display: isSel || isHover ? undefined : 'none' }}>
                 {labelText}
               </span>
@@ -1375,6 +1526,129 @@ function MarkerOverlay({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+interface SystemOverlayProps {
+  cameraRef: { current: THREE.Camera | null };
+  systemId: string;
+  timeMs: number;
+  sizeMode: SizeMode;
+}
+
+/** Labels + body-click targets for moons inside a planet-system view. */
+function SystemOverlay({ cameraRef, systemId, timeMs, sizeMode }: SystemOverlayProps) {
+  const layerRef = useRef<HTMLDivElement>(null);
+  const nodesRef = useRef(new Map<string, HTMLDivElement>());
+  const hitsRef = useRef<Array<{ id: string; x: number; y: number; r: number; on: boolean }>>([]);
+  const layout = buildPlanetSystemLayout(systemId, timeMs, sizeMode);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
+  useEffect(() => {
+    let raf = 0;
+    const v = new THREE.Vector3();
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const cam = cameraRef.current;
+      const layer = layerRef.current;
+      const lay = layoutRef.current;
+      if (!cam || !layer || !lay) return;
+      const W = layer.clientWidth;
+      const H = layer.clientHeight;
+      if (!W || !H) return;
+      const fov = (cam as THREE.PerspectiveCamera).fov ?? 40;
+      const focal = H / (2 * Math.tan((fov * Math.PI) / 360));
+      const hits: Array<{ id: string; x: number; y: number; r: number; on: boolean }> = [];
+      for (const moon of lay.moons) {
+        const el = nodesRef.current.get(moon.def.id);
+        if (!el) continue;
+        const p: [number, number, number] = [
+          moon.direction3[0] * moon.orbitRadius,
+          moon.direction3[1] * moon.orbitRadius,
+          moon.direction3[2] * moon.orbitRadius,
+        ];
+        const dist = Math.hypot(p[0] - cam.position.x, p[1] - cam.position.y, p[2] - cam.position.z);
+        const px = (Math.max(moon.radius, 0.012) * focal) / Math.max(dist, 1e-6);
+        el.style.setProperty('--label-offset', `${Math.min(Math.max(px + 8, 9), 140).toFixed(1)}px`);
+        v.set(p[0], p[1], p[2]).project(cam);
+        const x = (v.x * 0.5 + 0.5) * W;
+        const y = (-v.y * 0.5 + 0.5) * H;
+        const visible = v.z > -1 && v.z < 1 && x > -100 && x < W + 100 && y > -60 && y < H + 60;
+        if (visible) {
+          el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          el.style.visibility = 'visible';
+        } else {
+          el.style.visibility = 'hidden';
+        }
+        hits.push({ id: moon.def.id, x, y, r: px, on: visible });
+      }
+      hitsRef.current = hits;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [cameraRef]);
+
+  useEffect(() => {
+    const host = layerRef.current?.parentElement;
+    if (!host) return;
+    let down: { x: number; y: number; ignore: boolean } | null = null;
+    const isIgnored = (target: EventTarget | null) =>
+      target instanceof Element &&
+      !!target.closest('button, a, input, select, textarea, [role="button"]');
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      down = { x: e.clientX, y: e.clientY, ignore: isIgnored(e.target) };
+    };
+    const onUp = (e: PointerEvent) => {
+      const start = down;
+      down = null;
+      if (!start || start.ignore) return;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+      const rect = host.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const touch = e.pointerType === 'touch';
+      let best: { id: string } | null = null;
+      let bestD = Infinity;
+      for (const h of hitsRef.current) {
+        if (!h.on) continue;
+        const limit = Math.max(h.r + 10, touch ? 28 : 18);
+        const d = Math.hypot(h.x - x, h.y - y);
+        if (d <= limit && d < bestD) {
+          best = h;
+          bestD = d;
+        }
+      }
+      if (best) useAppStore.getState().enterMoon(best.id);
+    };
+    host.addEventListener('pointerdown', onDown);
+    host.addEventListener('pointerup', onUp);
+    return () => {
+      host.removeEventListener('pointerdown', onDown);
+      host.removeEventListener('pointerup', onUp);
+    };
+  }, []);
+
+  if (!layout) return null;
+  return (
+    <div ref={layerRef} className="marker-layer system-overlay" aria-label="行星系标记">
+      {layout.moons.map((moon) => (
+        <div
+          key={moon.def.id}
+          ref={(el) => {
+            if (el) nodesRef.current.set(moon.def.id, el);
+            else nodesRef.current.delete(moon.def.id);
+          }}
+          className="mk-anchor"
+          data-moon-id={moon.def.id}
+        >
+          <div className="m3-body-wrap planet">
+            <span className="m3-label">{moon.def.nameZh}</span>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -1391,6 +1665,7 @@ export default function Solar3D(props: Props) {
     frame,
     preset,
     scaleMode,
+    sizeMode,
     showAllTracks,
     showLabels,
     tracks,
@@ -1405,6 +1680,9 @@ export default function Solar3D(props: Props) {
   const clearInspectRequest = useAppStore((s) => s.clearInspectRequest);
   const setInspecting = useAppStore((s) => s.setInspecting);
   const listOpen = useAppStore((s) => s.listOpen);
+  const systemId = useAppStore((s) => s.systemId);
+  const moonId = useAppStore((s) => s.moonId);
+  const focusActive = Boolean(systemId || moonId);
   const [webgl] = useState(() => webglSupported());
   const [softwareGL] = useState(() => detectSoftwareRenderer());
   const [resetNonce, setResetNonce] = useState(0);
@@ -1427,7 +1705,9 @@ export default function Solar3D(props: Props) {
   const selectedModel = selectedId ? probeModelFor(selectedId) : null;
   const selectedModelInFrame = selectedModel ? probeModelSupportsFrame(selectedModel, frame) : false;
   const selectedInView = Boolean(
-    selectedProbe && selectedProbe.state.available && len(selectedProbe.display) <= view.fitRadius * 1.04,
+    selectedProbe &&
+      selectedProbe.state.available &&
+      (focusActive || len(selectedProbe.display) <= view.fitRadius * 1.04),
   );
   const canInspect = Boolean(
     modelReadyId === selectedId && selectedModel && selectedModelInFrame && selectedInView,
@@ -1572,6 +1852,9 @@ export default function Solar3D(props: Props) {
       className="view3d"
       data-earth-moon={frame === 'earthMoon' ? 'true' : 'false'}
       data-inspect={inspectId ?? undefined}
+      data-system={systemId ?? undefined}
+      data-moon={moonId ?? undefined}
+      data-render-mode={softwareGL ? 'lite' : 'full'}
     >
       <Canvas
         dpr={softwareGL ? 0.75 : [1, 1.75]}
@@ -1596,6 +1879,7 @@ export default function Solar3D(props: Props) {
           frame={frame}
           preset={preset}
           scaleMode={scaleMode}
+          sizeMode={sizeMode}
           showAllTracks={showAllTracks}
           tracks={tracks}
           view={view}
@@ -1616,23 +1900,28 @@ export default function Solar3D(props: Props) {
         />
       </Canvas>
 
-      <MarkerOverlay
-        cameraRef={cameraRef}
-        view={view}
-        fitRadius={view.fitRadius}
-        frame={frame}
-        preset={preset}
-        selectedId={selectedId}
-        hoverId={hoverId}
-        matchIds={matchIds}
-        showLabels={showLabels}
-        modelReadyId={modelReadyId}
-        onSelect={onSelect}
-        onHover={onHover}
-        onEnterEarthMoon={onEnterEarthMoon}
-        onClusterZoom={handleClusterZoom}
-        zoomRatioRef={zoomRatioRef}
-      />
+      {!focusActive && (
+        <MarkerOverlay
+          cameraRef={cameraRef}
+          view={view}
+          fitRadius={view.fitRadius}
+          frame={frame}
+          preset={preset}
+          sizeMode={sizeMode}
+          selectedId={selectedId}
+          hoverId={hoverId}
+          matchIds={matchIds}
+          showLabels={showLabels}
+          onSelect={onSelect}
+          onHover={onHover}
+          onEnterEarthMoon={onEnterEarthMoon}
+          onClusterZoom={handleClusterZoom}
+          zoomRatioRef={zoomRatioRef}
+        />
+      )}
+      {systemId && !moonId && inspectId === null && (
+        <SystemOverlay cameraRef={cameraRef} systemId={systemId} timeMs={time} sizeMode={sizeMode} />
+      )}
 
       {inspectId && inspectMission && (
         <div className="inspect-hud">

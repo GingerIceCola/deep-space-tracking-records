@@ -6,6 +6,10 @@ interface UrlSlice {
   frame: AppState['frame'];
   preset: AppState['preset'];
   scaleMode: AppState['scaleMode'];
+  sizeMode: AppState['sizeMode'];
+  bodyFilter: AppState['bodyFilter'];
+  systemId: AppState['systemId'];
+  moonId: AppState['moonId'];
   selectedId: string | null;
   category: AppState['category'];
   query: string;
@@ -22,6 +26,10 @@ function slice(s: AppState): UrlSlice {
     frame: s.frame,
     preset: s.preset,
     scaleMode: s.scaleMode,
+    sizeMode: s.sizeMode,
+    bodyFilter: s.bodyFilter,
+    systemId: s.systemId,
+    moonId: s.moonId,
     selectedId: s.selectedId,
     category: s.category,
     query: s.query,
@@ -39,6 +47,10 @@ function sameSlice(a: UrlSlice, b: UrlSlice): boolean {
     a.frame === b.frame &&
     a.preset === b.preset &&
     a.scaleMode === b.scaleMode &&
+    a.sizeMode === b.sizeMode &&
+    a.bodyFilter === b.bodyFilter &&
+    a.systemId === b.systemId &&
+    a.moonId === b.moonId &&
     a.selectedId === b.selectedId &&
     a.category === b.category &&
     a.query === b.query &&
@@ -56,6 +68,10 @@ export function buildShareUrl(s: AppState): string {
   if (s.frame !== 'solar') sp.set('frame', s.frame);
   if (s.preset !== 'full') sp.set('preset', s.preset);
   if (s.scaleMode !== 'compressed') sp.set('scale', s.scaleMode);
+  if (s.sizeMode !== 'visual') sp.set('size', s.sizeMode);
+  if (s.bodyFilter) sp.set('body', s.bodyFilter);
+  if (s.systemId) sp.set('system', s.systemId);
+  if (s.moonId) sp.set('moon', s.moonId);
   if (s.selectedId) sp.set('sel', s.selectedId);
   if (s.category !== 'all') sp.set('cat', s.category);
   if (s.query.trim()) sp.set('q', s.query.trim());

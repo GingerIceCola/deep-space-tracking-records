@@ -4,9 +4,13 @@
  * testable and lets the rendering layer own canvas reads / GPU uploads.
  */
 
-export const OCEAN_ROUGHNESS = 0.26;
+export const OCEAN_ROUGHNESS = 0.48;
 export const LAND_ROUGHNESS = 0.9;
 export const ICE_ROUGHNESS = 0.58;
+
+/** Cloud map keying: luminance below the floor is clear sky, above it clouds fade in. */
+export const CLOUD_LUMA_FLOOR = 0.045;
+export const CLOUD_ALPHA_GAIN = 1.45;
 
 /** Separable box blur on a single-channel image. X wraps, Y clamps. */
 export function blurHeight(
@@ -141,6 +145,31 @@ export function oceanRoughnessRgba(
     out[p + 1] = v;
     out[p + 2] = v;
     out[p + 3] = 255;
+  }
+  return out;
+}
+
+/**
+ * Cloud layer map: the bundled cloud JPG stores clouds as brightness on a
+ * black background (with haze and sky noise). Passing it straight to a
+ * transparent material turns those dark pixels into a grey veil over the
+ * albedo. Rebuild it as opaque white with a luminance-keyed alpha instead.
+ */
+export function cloudAlphaRgba(
+  rgba: Uint8ClampedArray | Uint8Array,
+  w: number,
+  h: number,
+  floor = CLOUD_LUMA_FLOOR,
+  gain = CLOUD_ALPHA_GAIN,
+): Uint8Array {
+  const out = new Uint8Array(w * h * 4);
+  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+    const lum = (rgba[p] * 0.3 + rgba[p + 1] * 0.59 + rgba[p + 2] * 0.11) / 255;
+    const a = Math.min(1, Math.max(0, (lum - floor) * gain));
+    out[p] = 255;
+    out[p + 1] = 255;
+    out[p + 2] = 255;
+    out[p + 3] = Math.round(a * 255);
   }
   return out;
 }

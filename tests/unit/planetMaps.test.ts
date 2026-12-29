@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLOUD_ALPHA_GAIN,
+  CLOUD_LUMA_FLOOR,
   ICE_ROUGHNESS,
   LAND_ROUGHNESS,
   OCEAN_ROUGHNESS,
   blurHeight,
+  cloudAlphaRgba,
   normalRgbaFromLuma,
   oceanRoughnessRgba,
 } from '../../src/lib/planetMaps';
@@ -92,5 +95,34 @@ describe('planet detail map derivation', () => {
     expect(ocean[1]).toBeLessThan(land[1]);
     expect(ice[1]).toBeLessThan(land[1]);
     expect(ice[1]).toBeGreaterThan(ocean[1]);
+  });
+
+  it('turns a black-background cloud map into opaque white keyed by luminance', () => {
+    const w = 4;
+    const h = 1;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    const set = (x: number, v: number) => {
+      const o = x * 4;
+      rgba[o] = v;
+      rgba[o + 1] = v;
+      rgba[o + 2] = v;
+      rgba[o + 3] = 255;
+    };
+    set(0, 0);
+    set(1, 8);
+    set(2, 128);
+    set(3, 255);
+    const out = cloudAlphaRgba(rgba, w, h);
+    for (let x = 0; x < w; x++) {
+      expect(pixelAt(out, w, x, 0).slice(0, 3)).toEqual([255, 255, 255]);
+    }
+    // Sky noise below the floor stays fully transparent (no dark veil).
+    expect(out[3]).toBe(0);
+    expect(out[4 + 3]).toBe(0);
+    expect(out[8 + 3] / 255).toBeCloseTo(
+      Math.min(1, (128 / 255 - CLOUD_LUMA_FLOOR) * CLOUD_ALPHA_GAIN),
+      2,
+    );
+    expect(out[12 + 3]).toBe(255);
   });
 });

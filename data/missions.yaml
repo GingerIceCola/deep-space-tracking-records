@@ -21,7 +21,7 @@
 #   status        active = 在役；surface = 表面巡视/着陆器
 
 meta:
-  status_checked: "2026-12-25"
+  status_checked: "2026-12-28"
   version: 2
 
 missions:
@@ -968,5 +968,343 @@ missions:
     milestones:
       - { date: "2018-05-20", title: "发射" }
       - { date: "2018-06-14", title: "进入地月 L2 使命轨道" }
+    sources:
+      - { label: "CNSA · 中国国家航天局", url: "https://www.cnsa.gov.cn/english/" }
+
+  - id: mmx
+    name_zh: MMX 火卫一取样返回探测器
+    name_en: Martian Moons eXploration (MMX)
+    label_zh: MMX
+    agency: JAXA
+    category: mars
+    target_zh: 火卫一（Phobos）取样返回
+    phase_zh: 飞往火星，计划在火卫一着陆取样并返回地球
+    status: active
+    launch_date: "2026-10-20"
+    orbit_mode: approx
+    glyph: orbiter
+    orbit:
+      model: kepler
+      center: sun
+      a_km: 188800000
+      e: 0.2076
+      i_deg: 1.85
+      raan_deg: 0
+      argp_deg: 26.8
+      m0_deg: 0
+      epoch: "2026-10-20T00:00:00Z"
+    orbit_note: >-
+      2026-10-20 由 H3 运载火箭发射，正在飞往火星的巡航段。以发射时从地球到火星的
+      理想霍曼转移轨道（a≈1.26 AU、e≈0.21）作两体近似，轨道面与相位为估算值；
+      未接入 MMX 的公开实时星历，页面位置仅表示地火转移走廊的大致范围。
+    summary: >-
+      2026 年 10 月 20 日发射的火星卫星探测任务，计划 2027 年抵达火星与火卫一，
+      2027–2030 年在火卫一附近的准卫星轨道开展观测并两次着陆采集约 10 克样品，
+      其间观测火卫二，2030 年离开火卫一，2031 年返回舱回到地球。
+    milestones:
+      - { date: "2026-10-20", title: "发射" }
+    sources:
+      - { label: "JAXA · MMX", url: "https://www.mmx.jaxa.jp/en/" }
+      - { label: "NASA Science · MMX", url: "https://science.nasa.gov/mission/mmx/" }
+
+  - id: queqiao-2
+    name_zh: 鹊桥二号中继星
+    name_en: Queqiao-2 Relay Satellite
+    label_zh: 鹊桥二号
+    agency: CNSA
+    category: moon
+    target_zh: 月球轨道（中继）
+    phase_zh: 在环月大椭圆轨道提供月面与月背中继通信
+    status: active
+    launch_date: "2024-03-20"
+    orbit_mode: approx
+    glyph: observatory
+    orbit:
+      model: kepler
+      center: moon
+      a_km: 9837.4
+      e: 0.803
+      i_deg: 55
+      raan_deg: 0
+      argp_deg: 0
+      m0_deg: 0
+      epoch: "2026-12-25T00:00:00Z"
+    orbit_note: >-
+      按公开的 24 小时周期环月大椭圆轨道（约 200 × 16000 公里高度、倾角约 55°）作两体
+      近似，轨道面取向与相位为估算值；未接入鹊桥二号的公开实时星历，页面位置仅表示
+      其在月球附近的大椭圆轨道上运行。
+    summary: >-
+      2024 年 3 月发射，进入环月大椭圆轨道，为嫦娥六号月背采样返回、嫦娥七号与八号等
+      后续月球探测任务提供中继通信与测控支持。
+    milestones:
+      - { date: "2024-03-20", title: "发射" }
+      - { date: "2024-03-25", title: "进入环月轨道" }
+    sources:
+      - { label: "CNSA · 中国国家航天局", url: "https://www.cnsa.gov.cn/english/" }
+
+  - id: chandrayaan-3-pm
+    name_zh: 月船三号推进模块
+    name_en: Chandrayaan-3 Propulsion Module
+    label_zh: 月船三号推进舱
+    agency: ISRO
+    category: moon
+    target_zh: 月球轨道
+    phase_zh: 在环月极轨道继续开展拓展探测
+    status: active
+    launch_date: "2023-07-14"
+    orbit_mode: approx
+    glyph: orbiter
+    orbit:
+      model: kepler
+      center: moon
+      a_km: 1887.4
+      e: 0.001
+      i_deg: 90
+      raan_deg: 20
+      argp_deg: 0
+      m0_deg: 0
+      epoch: "2026-12-25T00:00:00Z"
+    orbit_note: >-
+      推进模块在着陆器分离后留在环月极轨道运行，以高度约 150 公里的月球极轨圆轨道
+      作两体近似，轨道面与相位为估算值；未接入公开实时星历，页面位置仅表示其在月球
+      附近运行。
+    summary: >-
+      2023 年 7 月发射，承担月船三号奔月与环月阶段的推进及轨道控制；着陆器分离后，
+      推进模块继续在环月轨道运行，利用剩余载荷开展月球环境与光谱探测拓展试验。
+    milestones:
+      - { date: "2023-07-14", title: "发射" }
+      - { date: "2023-08-23", title: "着陆器在月球南极附近着陆，推进模块继续环月运行" }
+    sources:
+      - { label: "ISRO · Chandrayaan-3", url: "https://www.isro.gov.in/Chandrayaan3.html" }
+
+  - id: capstone
+    name_zh: CAPSTONE 月球轨道探测器
+    name_en: Cislunar Autonomous Positioning System Technology Operations and Navigation Experiment
+    label_zh: CAPSTONE
+    agency: NASA
+    category: moon
+    target_zh: 月球 NRHO 轨道
+    phase_zh: 在月球 NRHO 轨道验证地月空间导航与轨道保持技术
+    status: active
+    launch_date: "2022-06-28"
+    orbit_mode: approx
+    glyph: orbiter
+    orbit:
+      model: kepler
+      center: moon
+      a_km: 33970
+      e: 0.88
+      i_deg: 90
+      raan_deg: 30
+      argp_deg: 0
+      m0_deg: 210
+      epoch: "2026-12-25T00:00:00Z"
+    orbit_note: >-
+      按公开的约 6.5 天周期近直线晕轨道（NRHO，近月约 2000 公里、远月约 6 万公里高度）作
+      两体椭圆近似，轨道面与相位为估算值；Horizons 公开星历止于 2026-08-14，在役状态依据
+      公开任务资料保留，页面位置仅表示其在月球 NRHO 附近运行。
+    summary: >-
+      2022 年发射的立方星级月球轨道探测器，在月球 NRHO 轨道验证地月空间自主导航定位与
+      低能量轨道保持技术，为“门户”空间站等后续任务提供轨道数据。
+    milestones:
+      - { date: "2022-06-28", title: "发射" }
+      - { date: "2022-11-13", title: "进入月球 NRHO 轨道" }
+    sources:
+      - { label: "NASA · CAPSTONE", url: "https://science.nasa.gov/mission/capstone/" }
+      - { label: "Advanced Space · CAPSTONE", url: "https://advancedspace.com/capstone/" }
+
+  - id: change-5-orbiter
+    name_zh: 嫦娥五号轨道器
+    name_en: Chang'e 5 Orbiter
+    label_zh: 嫦娥五号轨道器
+    agency: CNSA
+    category: deep
+    target_zh: 日地 L1 点
+    phase_zh: 在日地 L1 点附近开展延寿拓展试验
+    status: active
+    launch_date: "2020-11-23"
+    orbit_mode: approx
+    glyph: orbiter
+    orbit:
+      model: lagrange
+      pair: sun-earth
+      point: l1
+      offset_km: 1500000
+    orbit_note: >-
+      采样返回任务完成后，轨道器转入日地 L1 点附近轨道开展拓展试验；以日地 L1 点
+      （约 150 万公里）作拉格朗日近似，未刻画晕轨道细节与相位，未接入公开实时星历。
+    summary: >-
+      2020 年 11 月发射，完成月球采样与返回器交会对接后，轨道器继续留轨并进入日地 L1 点
+      附近轨道开展延寿拓展试验。
+    milestones:
+      - { date: "2020-11-23", title: "发射" }
+      - { date: "2020-12-17", title: "返回器携带月球样品着陆" }
+      - { date: "2021-03-15", title: "进入日地 L1 点附近拓展试验轨道" }
+    sources:
+      - { label: "CNSA · 中国国家航天局", url: "https://www.cnsa.gov.cn/english/" }
+
+  - id: change-6-orbiter
+    name_zh: 嫦娥六号轨道器
+    name_en: Chang'e 6 Orbiter
+    label_zh: 嫦娥六号轨道器
+    agency: CNSA
+    category: moon
+    target_zh: 月球轨道
+    phase_zh: 在环月轨道继续开展拓展试验
+    status: active
+    launch_date: "2024-05-03"
+    orbit_mode: approx
+    glyph: orbiter
+    orbit:
+      model: kepler
+      center: moon
+      a_km: 9837.4
+      e: 0.6
+      i_deg: 55
+      raan_deg: 70
+      argp_deg: 20
+      m0_deg: 120
+      epoch: "2026-12-25T00:00:00Z"
+    orbit_note: >-
+      完成月球背面采样返回后，轨道器继续在环月轨道开展拓展试验；以环月大椭圆轨道作
+      两体近似，轨道参数、取向与相位均为估算值，未接入公开实时星历。
+    summary: >-
+      2024 年 5 月发射，6 月完成世界首次月球背面采样返回；之后轨道器继续留轨开展
+      环月拓展试验。
+    milestones:
+      - { date: "2024-05-03", title: "发射" }
+      - { date: "2024-06-25", title: "返回器携带月背样品着陆" }
+    sources:
+      - { label: "CNSA · 中国国家航天局", url: "https://www.cnsa.gov.cn/english/" }
+
+  - id: tiandu-1
+    name_zh: 天都一号试验卫星
+    name_en: Tiandu-1
+    label_zh: 天都一号
+    agency: CNSA
+    category: moon
+    target_zh: 月球轨道（通导技术试验）
+    phase_zh: 在环月大椭圆轨道开展月球通导技术试验
+    status: active
+    launch_date: "2024-03-20"
+    orbit_mode: approx
+    glyph: orbiter
+    orbit:
+      model: kepler
+      center: moon
+      a_km: 9837.4
+      e: 0.8
+      i_deg: 55
+      raan_deg: 110
+      argp_deg: 40
+      m0_deg: 60
+      epoch: "2026-12-25T00:00:00Z"
+    orbit_note: >-
+      与鹊桥二号一同发射的月球轨道通导技术试验卫星，按 24 小时周期环月大椭圆轨道作
+      两体近似，轨道面与相位为估算值；未接入公开实时星历。
+    summary: >-
+      2024 年 3 月与鹊桥二号一同发射，进入环月大椭圆轨道，开展月球轨道导航与通信
+      技术验证，为后续月球通导遥星座积累数据。
+    milestones:
+      - { date: "2024-03-20", title: "发射" }
+    sources:
+      - { label: "CNSA · 中国国家航天局", url: "https://www.cnsa.gov.cn/english/" }
+
+  - id: tiandu-2
+    name_zh: 天都二号试验卫星
+    name_en: Tiandu-2
+    label_zh: 天都二号
+    agency: CNSA
+    category: moon
+    target_zh: 月球轨道（通导技术试验）
+    phase_zh: 在环月大椭圆轨道开展月球通导技术试验
+    status: active
+    launch_date: "2024-03-20"
+    orbit_mode: approx
+    glyph: orbiter
+    orbit:
+      model: kepler
+      center: moon
+      a_km: 9837.4
+      e: 0.8
+      i_deg: 55
+      raan_deg: 250
+      argp_deg: 220
+      m0_deg: 240
+      epoch: "2026-12-25T00:00:00Z"
+    orbit_note: >-
+      与鹊桥二号一同发射的月球轨道通导技术试验卫星，按 24 小时周期环月大椭圆轨道作
+      两体近似，轨道面与相位为估算值；未接入公开实时星历。
+    summary: >-
+      2024 年 3 月与鹊桥二号一同发射，与天都一号配合开展月球轨道导航通信、星间链路
+      等技术试验。
+    milestones:
+      - { date: "2024-03-20", title: "发射" }
+    sources:
+      - { label: "CNSA · 中国国家航天局", url: "https://www.cnsa.gov.cn/english/" }
+
+  - id: dro-a
+    name_zh: DRO-A 技术试验卫星
+    name_en: DRO-A
+    label_zh: DRO-A
+    agency: CNSA
+    category: moon
+    target_zh: 月球远距离逆行轨道（DRO）
+    phase_zh: 在月球远距离逆行轨道开展地月空间技术试验
+    status: active
+    launch_date: "2024-03-13"
+    orbit_mode: approx
+    glyph: orbiter
+    orbit:
+      model: kepler
+      center: moon
+      a_km: 57000
+      e: 0.08
+      i_deg: 180
+      raan_deg: 0
+      argp_deg: 90
+      m0_deg: 40
+      epoch: "2026-12-25T00:00:00Z"
+    orbit_note: >-
+      在月球远距离逆行轨道（DRO，逆行、周期约两周、距月约 5–7 万公里）开展技术试验；
+      以地球和月球位置之上的两体逆行椭圆作近似，轨道面与相位为估算值，未接入公开实时星历。
+    summary: >-
+      2024 年 3 月发射的地月空间 DRO 技术试验卫星，进入月球远距离逆行轨道，验证 DRO
+      轨道进入与保持、星间链路等关键技术。
+    milestones:
+      - { date: "2024-03-13", title: "发射" }
+    sources:
+      - { label: "CNSA · 中国国家航天局", url: "https://www.cnsa.gov.cn/english/" }
+
+  - id: dro-b
+    name_zh: DRO-B 技术试验卫星
+    name_en: DRO-B
+    label_zh: DRO-B
+    agency: CNSA
+    category: moon
+    target_zh: 月球远距离逆行轨道（DRO）
+    phase_zh: 在月球远距离逆行轨道开展地月空间技术试验
+    status: active
+    launch_date: "2024-03-13"
+    orbit_mode: approx
+    glyph: orbiter
+    orbit:
+      model: kepler
+      center: moon
+      a_km: 57000
+      e: 0.08
+      i_deg: 180
+      raan_deg: 0
+      argp_deg: 90
+      m0_deg: 90
+      epoch: "2026-12-25T00:00:00Z"
+    orbit_note: >-
+      在月球远距离逆行轨道（DRO，逆行、周期约两周、距月约 5–7 万公里）开展技术试验；
+      以地球和月球位置之上的两体逆行椭圆作近似，轨道面与相位为估算值，未接入公开实时星历。
+    summary: >-
+      2024 年 3 月与 DRO-A 一同发射，进入月球远距离逆行轨道，开展 DRO 轨道技术验证与
+      星间链路试验。
+    milestones:
+      - { date: "2024-03-13", title: "发射" }
     sources:
       - { label: "CNSA · 中国国家航天局", url: "https://www.cnsa.gov.cn/english/" }

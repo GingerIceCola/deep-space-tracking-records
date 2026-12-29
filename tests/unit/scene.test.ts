@@ -19,8 +19,10 @@ import {
   computeSnapshot,
   filterMissions,
   fitRadiusFor,
+  isProbeInSolarView,
   matchesQuery,
   recentDisplayPaths,
+  SOLAR_PLANET_MAX_AU,
   snapshotMaxHelioAU,
   sortMissions,
   trackDisplaySamples,
@@ -97,12 +99,20 @@ describe('frame views', () => {
     const solarTrue = buildFrameView(st, snapshot, 'solar', 'full', 'true');
     expect(solarCompressed.compressed).toBe(true);
     expect(solarTrue.compressed).toBe(false);
-    expect(solarTrue.fitRadius).toBeGreaterThan(180); // at least Voyager 1's distance
+    // True-distance full view fits the planetary system (Pluto), not Voyager 1 at ~173 AU.
+    expect(solarTrue.fitRadius).toBeCloseTo(SOLAR_PLANET_MAX_AU * 1.08, 6);
     expect(solarCompressed.fitRadius).toBeLessThan(6.3);
     expect(fitRadiusFor('solar', 'inner', 'true', snapshot)).toBeCloseTo(2.3 * 1.08, 6);
     const v1c = solarCompressed.probeDisplayById['voyager-1'];
     expect(v1c).toEqual(toDisplayVec(st.byId['voyager-1'].pos, true));
     expect(len(v1c)).toBeLessThan(solarCompressed.fitRadius);
+
+    const v1AU = st.byId['voyager-1'].distSunKm / AU_KM;
+    const plutoAU = len(st.bodies.pluto.pos);
+    expect(isProbeInSolarView(v1AU, 'full', 'compressed', snapshot)).toBe(true);
+    expect(isProbeInSolarView(v1AU, 'full', 'true', snapshot)).toBe(false);
+    expect(isProbeInSolarView(plutoAU, 'full', 'true', snapshot)).toBe(true);
+    expect(isProbeInSolarView(plutoAU, 'inner', 'true', snapshot)).toBe(false);
 
     const em = buildFrameView(st, snapshot, 'earthMoon', 'full', 'compressed');
     expect(em.compressed).toBe(false);

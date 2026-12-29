@@ -17,8 +17,24 @@ import {
   toDisplayVec,
   type Vec3,
 } from '../lib/astro';
-import { BODY_VISUALS, type BodyVisual } from '../lib/bodyVisuals';
-import { clusterScreenPoints } from '../lib/cluster';
+import {
+  BODY_VISUALS,
+  earthMoonBodyDiscPx,
+  earthMoonBodyFraction,
+  solarBodyDiscPx,
+  solarBodyFraction,
+  type BodyVisual,
+} from '../lib/bodyVisuals';
+import { clusterScreenPoints, placeClusterBadges } from '../lib/cluster';
+import { bodySystemId } from '../lib/bodySystems';
+import {
+  SATELLITE_BY_ID,
+  SATELLITES_BY_PARENT,
+  satelliteOffset2D,
+  satelliteOrbitFactor,
+  satelliteRadiusFactor,
+} from '../lib/satellites';
+import { buildPlanetSystemLayout, moonFocusFor } from '../lib/systemView';
 import { FONT_STACK, probeGlyphKind, type ProbeGlyphKind } from '../lib/catalogMeta';
 import { formatAU, formatKm } from '../lib/format';
 import {
@@ -28,6 +44,7 @@ import {
   type FrameKind,
   type PresetKind,
   type ScaleMode,
+  type SizeMode,
   type SnapshotState,
   type DisplaySample,
 } from '../lib/scene';
@@ -60,6 +77,7 @@ interface Props {
   frame: FrameKind;
   preset: PresetKind;
   scaleMode: ScaleMode;
+  sizeMode: SizeMode;
   showAllTracks: boolean;
   showLabels: boolean;
   tracks: TrackMaps;
@@ -71,7 +89,7 @@ interface Props {
 type Hit =
   | { kind: 'probe'; id: string; x: number; y: number }
   | { kind: 'edge'; id: string; x: number; y: number }
-  | { kind: 'earth'; id: string; x: number; y: number }
+  | { kind: 'body'; id: string; x: number; y: number }
   | { kind: 'cluster'; id: string; ids: string[]; x: number; y: number };
 
 interface LabelCand {
@@ -126,6 +144,106 @@ function mixHex(hex: string, target: [number, number, number], t: number): strin
   const g = Math.round(((n >> 8) & 255) * (1 - t) + target[1] * t);
   const b = Math.round((n & 255) * (1 - t) + target[2] * t);
   return `rgb(${r},${g},${b})`;
+}
+
+/** Textured/shaded sphere disc shared by solar, planet-system and moon-focus views. */
+function drawBodyDisc(
+  ctx: CanvasRenderingContext2D,
+  id: string,
+  sx: number,
+  sy: number,
+  rad: number,
+  sunAngle: number,
+  compact: boolean,
+): void {
+  const visual: BodyVisual | undefined = BODY_VISUALS[id];
+  if (!visual || !(rad > 0)) return;
+  const drawRing = (which: 'back' | 'front') => {
+    const rs = getCachedRingSprites(compact);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(-0.34);
+    if (rs) {
+      const s = SPRITE_METRICS.SIZE * (rad / rs.unitRadius);
+      ctx.drawImage(which === 'back' ? rs.back : rs.front, -s / 2, -s / 2, s, s);
+    } else {
+      ctx.strokeStyle = 'rgba(214,201,180,0.4)';
+      ctx.lineWidth = Math.max(1, rad * 0.3);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rad * 1.66, rad * 1.66 * 0.34, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  if (visual.ring) drawRing('back');
+
+  if (id === 'earth') {
+    const gg = ctx.createRadialGradient(sx, sy, rad * 0.92, sx, sy, rad * 1.62);
+    gg.addColorStop(0, 'rgba(126,160,192,0.26)');
+    gg.addColorStop(0.36, 'rgba(126,160,192,0.14)');
+    gg.addColorStop(1, 'rgba(126,160,192,0)');
+    ctx.fillStyle = gg;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rad * 1.62, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const sprite = getCachedBodySprite(id, compact);
+  const hx = sx + Math.cos(sunAngle) * rad * 0.55;
+  const hy = sy + Math.sin(sunAngle) * rad * 0.55;
+  ctx.save();
+  if (sprite) {
+    const s = rad * (SPRITE_METRICS.SIZE / SPRITE_METRICS.RADIUS);
+    ctx.beginPath();
+    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(sprite, sx - s / 2, sy - s / 2, s, s);
+    if (id !== 'sun') {
+      const g = ctx.createRadialGradient(hx, hy, rad * 0.03, hx, hy, rad * 1.85);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.28, '#f7f4ed');
+      g.addColorStop(0.5, '#b1b5b2');
+      g.addColorStop(0.72, '#454d50');
+      g.addColorStop(0.92, '#101722');
+      g.addColorStop(1, '#080c12');
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = g;
+      ctx.fillRect(sx - rad - 1, sy - rad - 1, rad * 2 + 2, rad * 2 + 2);
+      const glint = BODY_GLINT[id] ?? 0;
+      if (glint > 0) {
+        const sg = ctx.createRadialGradient(hx, hy, rad * 0.04, hx, hy, rad * 0.95);
+        sg.addColorStop(0, `rgba(255,251,242,${glint})`);
+        sg.addColorStop(0.42, `rgba(226,239,255,${glint * 0.36})`);
+        sg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = sg;
+        ctx.fillRect(sx - rad - 1, sy - rad - 1, rad * 2 + 2, rad * 2 + 2);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+  } else if (id === 'sun') {
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
+    g.addColorStop(0, '#fff5e0');
+    g.addColorStop(0.55, '#f2d6a3');
+    g.addColorStop(1, '#c48a4d');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const base = visual.fallback;
+    const g = ctx.createRadialGradient(hx, hy, rad * 0.03, hx, hy, rad * 1.85);
+    g.addColorStop(0, mixHex(base, [255, 250, 240], 0.62));
+    g.addColorStop(0.42, base);
+    g.addColorStop(0.78, mixHex(base, [12, 17, 21], 0.72));
+    g.addColorStop(1, '#080c12');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  if (visual.ring) drawRing('front');
 }
 
 function mulberry32(seed: number): () => number {
@@ -311,6 +429,7 @@ export default function Solar2D(props: Props) {
     frame,
     preset,
     scaleMode,
+    sizeMode,
     showAllTracks,
     showLabels,
     tracks,
@@ -320,6 +439,11 @@ export default function Solar2D(props: Props) {
   } = props;
   const atEarthMoon = frame === 'earthMoon';
   const listOpen = useAppStore((s) => s.listOpen);
+  const bodyFilter = useAppStore((s) => s.bodyFilter);
+  const systemId = useAppStore((s) => s.systemId);
+  const moonId = useAppStore((s) => s.moonId);
+  const enterSystem = useAppStore((s) => s.enterSystem);
+  const enterMoon = useAppStore((s) => s.enterMoon);
 
   const view = useMemo(
     () => buildFrameView(state, snapshot, frame, preset, scaleMode),
@@ -357,7 +481,7 @@ export default function Solar2D(props: Props) {
   const safeOffsetRef = useRef({ x: 0, y: 0 });
   const safeAnimRef = useRef(0);
 
-  const resetKey = `${frame}|${preset}|${scaleMode}|${resetNonce}`;
+  const resetKey = `${frame}|${preset}|${scaleMode}|${systemId ?? '-'}|${moonId ?? '-'}|${resetNonce}`;
 
   const requestDraw = () => {
     if (rafRef.current) return;
@@ -396,20 +520,25 @@ export default function Solar2D(props: Props) {
   // Bake textured sphere sprites once per frame; redraw when they are ready.
   useEffect(() => {
     let alive = true;
-    const ids = atEarthMoon
-      ? ['earth', 'moon']
-      : preset === 'inner'
-        ? ['sun', 'mercury', 'venus', 'earth', 'mars']
-        : SOLAR_BODY_IDS;
+    const ids = moonId
+      ? [moonId]
+      : systemId
+        ? [systemId, ...(SATELLITES_BY_PARENT[systemId] ?? []).map((s) => s.id)]
+        : atEarthMoon
+          ? ['earth', 'moon']
+          : preset === 'inner'
+            ? ['sun', 'mercury', 'venus', 'earth', 'mars']
+            : SOLAR_BODY_IDS;
     const tasks: Array<Promise<unknown>> = ids.map((id) => ensureBodySprite(id, compact));
-    if (!atEarthMoon && preset === 'full') tasks.push(ensureRingSprites(compact));
+    const needsRing = systemId === 'saturn' || (!systemId && !moonId && !atEarthMoon && preset === 'full');
+    if (needsRing) tasks.push(ensureRingSprites(compact));
     Promise.allSettled(tasks).then(() => {
       if (alive) setSpriteVersion((v) => v + 1);
     });
     return () => {
       alive = false;
     };
-  }, [atEarthMoon, preset, compact]);
+  }, [atEarthMoon, preset, compact, systemId, moonId]);
 
   // Keep the canvas pixel size in sync with its container.
   useEffect(() => {
@@ -594,6 +723,80 @@ export default function Solar2D(props: Props) {
       } else {
         ctx.fillRect(sx, sy, s.r + 0.4, s.r + 0.4);
       }
+    }
+
+    // ---- planet-system / satellite drill-down views ----
+    const focusMoon = moonId ? moonFocusFor(moonId) : null;
+    const focusSystem = systemId ? buildPlanetSystemLayout(systemId, time, sizeMode) : null;
+    if (focusMoon || focusSystem) {
+      const focusHits: Hit[] = [];
+      const tr = transformRef.current;
+      const k = tr.k;
+      const offX = safeOffsetRef.current.x;
+      const offY = safeOffsetRef.current.y;
+      const toFocusScreen = (bx: number, by: number): [number, number] => [
+        k * (W / 2 + bx) + tr.x + offX,
+        k * (H / 2 + by) + tr.y + offY,
+      ];
+      const zoomScale = clamp(Math.pow(k, 0.45), 0.85, 2.8);
+      if (focusMoon) {
+        const parentPos = state.bodies[focusMoon.parentId]?.pos;
+        const sunAngle = parentPos ? Math.atan2(parentPos[1], -parentPos[0]) : 0;
+        const [cx, cy] = toFocusScreen(0, 0);
+        const R = (Math.min(W, H) * 0.36) * zoomScale;
+        drawBodyDisc(ctx, focusMoon.def.id, cx, cy, R, sunAngle, compact);
+      } else if (focusSystem) {
+        const planetPos = state.bodies[focusSystem.planetId]?.pos;
+        const sunAngle = planetPos ? Math.atan2(planetPos[1], -planetPos[0]) : 0.6;
+        const unit = (Math.min(W, H) * 0.42) / focusSystem.fitRadius;
+        const [cx, cy] = toFocusScreen(0, 0);
+        ctx.save();
+        for (const moon of focusSystem.moons) {
+          const orbitPx = moon.orbitRadius * unit * k;
+          if (orbitPx < 3) continue;
+          ctx.strokeStyle = 'rgba(220,224,232,0.16)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(cx, cy, orbitPx, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+        drawBodyDisc(
+          ctx,
+          focusSystem.planetId,
+          cx,
+          cy,
+          focusSystem.planetRadius * unit * zoomScale,
+          sunAngle,
+          compact,
+        );
+        for (const moon of focusSystem.moons) {
+          const [mx, my] = toFocusScreen(
+            moon.direction2[0] * moon.orbitRadius * unit,
+            -moon.direction2[1] * moon.orbitRadius * unit,
+          );
+          const rad = Math.max(2.2, moon.radius * unit * zoomScale);
+          drawBodyDisc(ctx, moon.def.id, mx, my, rad, sunAngle, compact);
+          focusHits.push({ kind: 'body', id: moon.def.id, x: mx, y: my });
+          if (mx > -80 && mx < W + 80 && my > -40 && my < H + 40) {
+            ctx.save();
+            ctx.font = `500 12.5px ${FONT_STACK}`;
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 2.4;
+            ctx.strokeStyle = 'rgba(5,6,8,0.82)';
+            const lx = mx + rad + 7;
+            ctx.strokeText(moon.def.nameZh, lx, my);
+            ctx.fillStyle = '#d7dae0';
+            ctx.fillText(moon.def.nameZh, lx, my);
+            ctx.restore();
+          }
+        }
+      }
+      hitsRef.current = focusHits;
+      if (canvas.dataset.clusters !== '') canvas.dataset.clusters = '';
+      return;
     }
 
     const v = view;
@@ -784,6 +987,7 @@ export default function Solar2D(props: Props) {
     const bodyList = v.bodies.filter((b) =>
       atEarthMoon ? b.def.id === 'earth' || b.def.id === 'moon' : b.def.id !== 'moon',
     );
+    const bodyCenters: Array<{ id: string; x: number; y: number; r: number }> = [];
     const earthHelio = state.bodies.earth?.pos ?? ([1, 0, 0] as Vec3);
     // Direction from Earth toward the Sun in screen space (Earth–Moon frame).
     const emSunAngle = Math.atan2(earthHelio[1], -earthHelio[0]);
@@ -891,7 +1095,7 @@ export default function Solar2D(props: Props) {
     if (sunBody && !atEarthMoon) {
       const [sx, sy] = toScreen(sunBody.display);
       publishSunLight(sunLightFromViewport(sx, sy, W, H));
-      const sunR = (BODY_VISUALS.sun.discPx ?? 14.5) * solarZoom;
+      const sunR = solarBodyDiscPx('sun', sizeMode) * solarZoom;
       if (onCanvas(sx, sy, -sunR * 8)) {
         const glowR = sunR * 6.2;
         const g = ctx.createRadialGradient(sx, sy, sunR * 0.2, sx, sy, glowR);
@@ -904,6 +1108,17 @@ export default function Solar2D(props: Props) {
         ctx.arc(sx, sy, glowR, 0, Math.PI * 2);
         ctx.fill();
         drawPlanet('sun', sx, sy, sunR, 0);
+        hits.push({ kind: 'body', id: 'sun', x: sx, y: sy });
+        bodyCenters.push({ id: 'sun', x: sx, y: sy, r: Math.max(sunR, 4) });
+        if (bodyFilter === 'sun') {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(76,166,255,0.85)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sunR + 5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
         labels.push({
           x: sx,
           y: sy,
@@ -924,13 +1139,68 @@ export default function Solar2D(props: Props) {
       const [sx, sy] = toScreen(b.display);
       const visual = BODY_VISUALS[b.def.id];
       if (!visual) continue;
-      const rad = (atEarthMoon ? (visual.emDiscPx ?? 8) : visual.discPx) * (atEarthMoon ? emZoom : solarZoom);
+      const rad =
+        (atEarthMoon ? earthMoonBodyDiscPx(b.def.id) : solarBodyDiscPx(b.def.id, sizeMode)) *
+        (atEarthMoon ? emZoom : solarZoom);
       if (!onCanvas(sx, sy, -rad * 4 - 30)) continue;
       const sunAngle = atEarthMoon ? emSunAngle : Math.atan2(b.display[1], -b.display[0]);
       drawPlanet(b.def.id, sx, sy, rad, sunAngle);
+      hits.push({ kind: 'body', id: b.def.id, x: sx, y: sy });
+      bodyCenters.push({ id: b.def.id, x: sx, y: sy, r: Math.max(rad, 3) });
+      if (bodyFilter && bodySystemId(b.def.id) === bodyFilter) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(76,166,255,0.85)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(sx, sy, Math.max(rad + 4, 7), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (!atEarthMoon) {
+        const sats = SATELLITES_BY_PARENT[b.def.id];
+        if (sats) {
+          for (const sat of sats) {
+            const orbitPx = rad * satelliteOrbitFactor(sat, visual.radiusKm, sizeMode);
+            if (orbitPx < 2.5) continue;
+            const [ox, oy] = satelliteOffset2D(sat, time);
+            const mx = sx + ox * orbitPx;
+            const my = sy - oy * orbitPx;
+            let moonRad = rad * satelliteRadiusFactor(sat, visual.radiusKm, sizeMode);
+            if (sizeMode === 'real') {
+              if (moonRad < 0.3) continue;
+            } else {
+              moonRad = Math.max(moonRad, 0.65);
+            }
+            if (!onCanvas(mx, my, -moonRad - 2)) continue;
+            if (k >= 1.6) {
+              ctx.save();
+              ctx.strokeStyle = 'rgba(220,224,232,0.14)';
+              ctx.lineWidth = 0.8;
+              ctx.beginPath();
+              ctx.arc(sx, sy, orbitPx, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+            drawPlanet(sat.id, mx, my, moonRad, sunAngle);
+            hits.push({ kind: 'body', id: sat.id, x: mx, y: my });
+            if (k >= 2.4) {
+              labels.push({
+                x: mx,
+                y: my,
+                r: moonRad + 1,
+                text: sat.nameZh,
+                color: '#b9bcc4',
+                size: 11,
+                weight: 500,
+                priority: 96,
+              });
+            }
+          }
+        }
+      }
 
       if (b.def.id === 'earth' && !atEarthMoon) {
-        hits.push({ kind: 'earth', id: 'earth', x: sx, y: sy });
         labels.push({
           x: sx,
           y: sy,
@@ -998,7 +1268,12 @@ export default function Solar2D(props: Props) {
             color: '#dcd8ce',
             size: 12.5,
             weight: 500,
-            priority: 100 + visual.vizRadius * 1000,
+            priority:
+              100 +
+              (atEarthMoon
+                ? earthMoonBodyFraction(b.def.id)
+                : solarBodyFraction(b.def.id, sizeMode)) *
+                1000,
           });
         }
       }
@@ -1139,7 +1414,13 @@ export default function Solar2D(props: Props) {
     }
     const compactViewport = typeof window !== 'undefined' && window.innerWidth <= 940;
     const clusters = clusterScreenPoints(clusterInputs, coarsePointer || compactViewport ? 29 : 20);
-    const multiClusters = clusters.filter((c) => c.ids.length > 1);
+    const multiClusters = placeClusterBadges(
+      clusters.filter((c) => c.ids.length > 1),
+      bodyCenters,
+      coarsePointer || compactViewport ? 34 : 30,
+      14,
+      2,
+    );
     const clusteredIds = new Set(multiClusters.flatMap((c) => c.ids));
     const clusterAttr = multiClusters.map((c) => `${Math.round(c.x)},${Math.round(c.y)}`).join(' ');
     if (canvas.dataset.clusters !== clusterAttr) canvas.dataset.clusters = clusterAttr;
@@ -1288,8 +1569,9 @@ export default function Solar2D(props: Props) {
       onSelect(best.id);
     } else if (best.kind === 'cluster') {
       zoomToCluster(best.x, best.y);
-    } else if (best.kind === 'earth' && frame === 'solar') {
-      onEnterEarthMoon();
+    } else if (best.kind === 'body') {
+      if (SATELLITE_BY_ID[best.id]) enterMoon(best.id);
+      else enterSystem(best.id);
     }
   };
 
@@ -1335,6 +1617,13 @@ export default function Solar2D(props: Props) {
       if (hoverIdRef.current !== null) onHover(null);
       if (!clusterHoverRef.current) {
         clusterHoverRef.current = true;
+        requestDraw();
+      }
+      canvasRef.current?.style.setProperty('cursor', 'pointer');
+    } else if (best?.kind === 'body') {
+      if (hoverIdRef.current !== null) onHover(null);
+      if (clusterHoverRef.current) {
+        clusterHoverRef.current = false;
         requestDraw();
       }
       canvasRef.current?.style.setProperty('cursor', 'pointer');

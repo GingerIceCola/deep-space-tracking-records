@@ -21,16 +21,19 @@ export default function SceneToolbar() {
   const frame = useAppStore((s) => s.frame);
   const preset = useAppStore((s) => s.preset);
   const scaleMode = useAppStore((s) => s.scaleMode);
+  const sizeMode = useAppStore((s) => s.sizeMode);
   const showAllTracks = useAppStore((s) => s.showAllTracks);
   const showLabels = useAppStore((s) => s.showLabels);
   const setView = useAppStore((s) => s.setView);
   const setFrame = useAppStore((s) => s.setFrame);
   const setPreset = useAppStore((s) => s.setPreset);
   const setScaleMode = useAppStore((s) => s.setScaleMode);
+  const setSizeMode = useAppStore((s) => s.setSizeMode);
   const setShowAllTracks = useAppStore((s) => s.setShowAllTracks);
   const setShowLabels = useAppStore((s) => s.setShowLabels);
   const solarView = frame === 'solar';
-  const adjusted = showAllTracks || !showLabels || (solarView && scaleMode === 'true');
+  const adjusted =
+    showAllTracks || !showLabels || (solarView && (scaleMode === 'true' || sizeMode === 'real'));
 
   return (
     <div className="scene-toolbar" role="toolbar" aria-label="视图与场景控制">
@@ -99,29 +102,53 @@ export default function SceneToolbar() {
           {() => (
             <div className="view-options">
               {solarView ? (
-                <div className="pop-section">
-                  <span className="pop-label">距离比例</span>
-                  <div className="pop-segmented" role="group" aria-label="距离比例">
-                    <button
-                      type="button"
-                      aria-pressed={scaleMode === 'compressed'}
-                      className={scaleMode === 'compressed' ? 'is-active' : ''}
-                      onClick={() => setScaleMode('compressed')}
-                    >
-                      压缩
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={scaleMode === 'true'}
-                      className={scaleMode === 'true' ? 'is-active' : ''}
-                      onClick={() => setScaleMode('true')}
-                    >
-                      真实
-                    </button>
+                <>
+                  <div className="pop-section">
+                    <span className="pop-label">距离比例</span>
+                    <div className="pop-segmented" role="group" aria-label="距离比例">
+                      <button
+                        type="button"
+                        aria-pressed={scaleMode === 'compressed'}
+                        className={scaleMode === 'compressed' ? 'is-active' : ''}
+                        onClick={() => setScaleMode('compressed')}
+                      >
+                        压缩
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={scaleMode === 'true'}
+                        className={scaleMode === 'true' ? 'is-active' : ''}
+                        onClick={() => setScaleMode('true')}
+                      >
+                        真实
+                      </button>
+                    </div>
                   </div>
-                </div>
+                  <div className="pop-section">
+                    <span className="pop-label">星球大小</span>
+                    <div className="pop-segmented" role="group" aria-label="星球大小">
+                      <button
+                        type="button"
+                        aria-pressed={sizeMode === 'visual'}
+                        className={sizeMode === 'visual' ? 'is-active' : ''}
+                        onClick={() => setSizeMode('visual')}
+                      >
+                        视觉
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={sizeMode === 'real'}
+                        className={sizeMode === 'real' ? 'is-active' : ''}
+                        onClick={() => setSizeMode('real')}
+                      >
+                        真实大小
+                      </button>
+                    </div>
+                    {sizeMode === 'real' && <p className="pop-note">真实大小下行星极小，可放大查看</p>}
+                  </div>
+                </>
               ) : (
-                <p className="pop-note">地月系按真实距离显示（km）</p>
+                <p className="pop-note">地月系按真实距离与半径比显示</p>
               )}
 
               <div className="pop-section pop-switches">

@@ -108,13 +108,13 @@ describe('committed baseline data', () => {
 
   it('labels approximate-orbit missions and makes their provenance explicit', () => {
     const approx = manifest.missions.filter((m) => m.orbitMode === 'approx');
-    expect(approx.length).toBeGreaterThanOrEqual(10);
+    expect(approx.length).toBeGreaterThanOrEqual(25);
     for (const m of approx) {
       expect(m.orbitNote, `${m.id} orbitNote`).toBeTruthy();
       expect(m.command, `${m.id} should not pretend to have a Horizons command`).toBeUndefined();
       expect(helioIndex.tracks.find((t) => t.id === m.id)?.approx).toBe(true);
     }
-    for (const id of ['imap', 'euclid', 'perseverance', 'tianwen-1', 'tianwen-2', 'chandrayaan-2', 'change-4', 'yutu-2', 'queqiao', 'aditya-l1', 'stereo-a']) {
+    for (const id of ['imap', 'euclid', 'perseverance', 'tianwen-1', 'tianwen-2', 'chandrayaan-2', 'change-4', 'yutu-2', 'queqiao', 'aditya-l1', 'stereo-a', 'mmx', 'queqiao-2', 'chandrayaan-3-pm', 'capstone', 'change-5-orbiter', 'change-6-orbiter', 'tiandu-1', 'tiandu-2', 'dro-a', 'dro-b']) {
       expect(approx.some((m) => m.id === id), `missing approx mission ${id}`).toBe(true);
     }
   });

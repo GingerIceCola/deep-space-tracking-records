@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { AU_KM } from '../lib/astro';
 import { ALL_CATEGORIES, CATEGORY_META, CATEGORY_ORDER, probeGlyphKind } from '../lib/catalogMeta';
+import { bodySystemLabel } from '../lib/bodySystems';
 import { formatAU, formatKm } from '../lib/format';
 import type { ProbeSnapshot, SortMode } from '../lib/scene';
 import type { Mission } from '../lib/schema';
@@ -47,6 +48,8 @@ export default function MissionList({
   const selectedId = useAppStore((s) => s.selectedId);
   const hoverId = useAppStore((s) => s.hoverId);
   const category = useAppStore((s) => s.category);
+  const bodyFilter = useAppStore((s) => s.bodyFilter);
+  const setBodyFilter = useAppStore((s) => s.setBodyFilter);
   const query = useAppStore((s) => s.query);
   const sort = useAppStore((s) => s.sort);
   const listOpen = useAppStore((s) => s.listOpen);
@@ -212,6 +215,23 @@ export default function MissionList({
             );
           })}
         </div>
+
+        {bodyFilter && (
+          <div className="body-filter-row">
+            <span className="body-filter-chip">
+              <span>行星系 · {bodySystemLabel(bodyFilter)}</span>
+              <button
+                type="button"
+                className="body-filter-clear"
+                aria-label={`清除${bodySystemLabel(bodyFilter)}行星系筛选`}
+                title="清除行星系筛选"
+                onClick={() => setBodyFilter(null)}
+              >
+                ×
+              </button>
+            </span>
+          </div>
+        )}
 
         <div className="list-legend" aria-label="图例">
           <span className="legend-item">

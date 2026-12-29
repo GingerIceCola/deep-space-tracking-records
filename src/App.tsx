@@ -3,6 +3,7 @@ import AboutModal from './components/AboutModal';
 import MissionDetail from './components/MissionDetail';
 import MissionList from './components/MissionList';
 import SceneToolbar from './components/SceneToolbar';
+import SystemBackBar from './components/SystemBackBar';
 import TimeBar from './components/TimeBar';
 import TopBar from './components/TopBar';
 import { useClock, useEffectiveTime } from './hooks/useClock';
@@ -17,6 +18,7 @@ import { probeModelFor, probeModelSupportsFrame } from './lib/probeModels';
 import {
   computeSnapshot,
   filterMissions,
+  isProbeInSolarView,
   sortMissions,
   type ProbeSnapshot,
 } from './lib/scene';
@@ -91,6 +93,10 @@ function Site({ data }: { data: SiteData }) {
   const frame = useAppStore((s) => s.frame);
   const preset = useAppStore((s) => s.preset);
   const scaleMode = useAppStore((s) => s.scaleMode);
+  const sizeMode = useAppStore((s) => s.sizeMode);
+  const bodyFilter = useAppStore((s) => s.bodyFilter);
+  const systemId = useAppStore((s) => s.systemId);
+  const moonId = useAppStore((s) => s.moonId);
   const selectedId = useAppStore((s) => s.selectedId);
   const hoverId = useAppStore((s) => s.hoverId);
   const category = useAppStore((s) => s.category);
@@ -107,6 +113,7 @@ function Site({ data }: { data: SiteData }) {
 
   const setView = useAppStore((s) => s.setView);
   const setFrame = useAppStore((s) => s.setFrame);
+  const setScaleMode = useAppStore((s) => s.setScaleMode);
   const setCategory = useAppStore((s) => s.setCategory);
   const setQuery = useAppStore((s) => s.setQuery);
   const setSort = useAppStore((s) => s.setSort);
@@ -136,8 +143,13 @@ function Site({ data }: { data: SiteData }) {
   );
 
   const filteredMissions = useMemo(
-    () => sortMissions(filterMissions(manifest.missions, category, query), snapshotState.byId, sort),
-    [manifest, category, query, sort, snapshotState.byId],
+    () =>
+      sortMissions(
+        filterMissions(manifest.missions, category, query, bodyFilter),
+        snapshotState.byId,
+        sort,
+      ),
+    [manifest, category, query, bodyFilter, sort, snapshotState.byId],
   );
   const matchIds = useMemo(() => new Set(filteredMissions.map((m) => m.id)), [filteredMissions]);
 
@@ -189,11 +201,26 @@ function Site({ data }: { data: SiteData }) {
       const keepList = narrow ? false : s.listOpen;
       const p: ProbeSnapshot | undefined = snapshotState.byId[id];
       if (s.frame === 'earthMoon' && p && p.distEarthKm > EARTH_MOON_VIEW_RADIUS_KM * 1.02) {
-        useAppStore.setState({ frame: 'solar', preset: 'full', selectedId: id, listOpen: keepList, inspectRequest: null });
+        useAppStore.setState({
+          frame: 'solar',
+          preset: 'full',
+          systemId: null,
+          moonId: null,
+          selectedId: id,
+          listOpen: keepList,
+          inspectRequest: null,
+        });
         return;
       }
-      if (s.frame === 'solar' && s.preset === 'inner' && p && p.distSunKm / AU_KM > 2.3) {
-        useAppStore.setState({ preset: 'full', selectedId: id, listOpen: keepList, inspectRequest: null });
+      if (s.frame === 'solar' && !s.systemId && s.preset === 'inner' && p && p.distSunKm / AU_KM > 2.3) {
+        useAppStore.setState({
+          preset: 'full',
+          systemId: null,
+          moonId: null,
+          selectedId: id,
+          listOpen: keepList,
+          inspectRequest: null,
+        });
         return;
       }
       useAppStore.setState({ selectedId: id, listOpen: keepList, inspectRequest: null });
@@ -205,11 +232,8 @@ function Site({ data }: { data: SiteData }) {
     setCategory(ALL_CATEGORIES);
     setQuery('');
     setSort('distance');
+    useAppStore.getState().setBodyFilter(null);
   }, [setCategory, setQuery, setSort]);
-
-  const handleShowInView = useCallback(() => {
-    useAppStore.setState({ frame: 'solar', preset: 'full' });
-  }, []);
 
   const closeAbout = useCallback(() => setAboutOpen(false), [setAboutOpen]);
   const openAbout = useCallback(() => setAboutOpen(true), [setAboutOpen]);
@@ -219,8 +243,29 @@ function Site({ data }: { data: SiteData }) {
   const outsideEarthMoon =
     frame === 'earthMoon' && !!selectedProbe?.available && selectedProbe.distEarthKm > EARTH_MOON_VIEW_RADIUS_KM * 1.02;
   const outsideInner = frame === 'solar' && preset === 'inner' && !!selectedProbe?.available && helioAU > 2.3;
+  // True-distance full view fits the planets (to Pluto); distant probes leave the frame.
+  const outsideFull =
+    frame === 'solar' &&
+    preset === 'full' &&
+    !!selectedProbe?.available &&
+    !isProbeInSolarView(helioAU, preset, scaleMode, snapshot);
+
+  const handleShowInView = useCallback(() => {
+    if (outsideFull) {
+      setScaleMode('compressed');
+      return;
+    }
+    useAppStore.setState({ frame: 'solar', preset: 'full' });
+  }, [outsideFull, setScaleMode]);
+
   const show3dNotice =
-    view === '3d' && !!selectedMission && !!selectedProbe?.available && (outsideEarthMoon || outsideInner) && !followSelected;
+    view === '3d' &&
+    !systemId &&
+    !moonId &&
+    !!selectedMission &&
+    !!selectedProbe?.available &&
+    (outsideEarthMoon || outsideInner || outsideFull) &&
+    !followSelected;
 
   const selectedModel = selectedMission ? probeModelFor(selectedMission.id) : null;
   const selectedModelInFrame = selectedModel ? probeModelSupportsFrame(selectedModel, frame) : false;
@@ -273,6 +318,7 @@ function Site({ data }: { data: SiteData }) {
         <main className="stage">
           <SceneToolbar />
           <div className="map-frame">
+            <SystemBackBar />
             <MapStage
               view={view}
               manifest={manifest}
@@ -286,6 +332,7 @@ function Site({ data }: { data: SiteData }) {
               frame={frame}
               preset={preset}
               scaleMode={scaleMode}
+              sizeMode={sizeMode}
               showAllTracks={showAllTracks}
               showLabels={showLabels}
               tracks={tracks}
@@ -298,7 +345,7 @@ function Site({ data }: { data: SiteData }) {
               <div className="out-of-view-float" role="status">
                 <span>{selectedMission.labelZh ?? selectedMission.nameZh} 在当前 3D 视野之外</span>
                 <button type="button" className="link-btn" onClick={handleShowInView}>
-                  {outsideEarthMoon ? '切到太阳系全景' : '查看太阳系全景'}
+                  {outsideEarthMoon ? '切到太阳系全景' : outsideFull ? '切到压缩距离' : '查看太阳系全景'}
                 </button>
               </div>
             )}

@@ -92,3 +92,69 @@ export function clusterScreenPoints(points: ClusterPoint[], radius: number): Scr
 
   return clusters.map(({ ids, x, y, locked }) => ({ ids, x, y, locked }));
 }
+
+export interface ClusterBadgeBody {
+  id?: string;
+  x: number;
+  y: number;
+  r: number;
+}
+
+/**
+ * Moves cluster badges that sit on top of planet discs a short distance
+ * outward, picking an angle that stays clear of other badges and bodies so
+ * both the planet globe and the probe badge remain clickable.
+ */
+export function placeClusterBadges<T extends { ids: string[]; x: number; y: number }>(
+  clusters: T[],
+  bodies: ClusterBadgeBody[],
+  separation = 48,
+  badgeRadius = 22,
+  clearance = 2,
+): T[] {
+  const placed: Array<{ x: number; y: number }> = [];
+  const sun = bodies.find((b) => b.id === 'sun');
+  const out: T[] = [];
+  for (const c of clusters) {
+    const near = bodies.find(
+      (b) => Math.hypot(b.x - c.x, b.y - c.y) < Math.max(b.r, 3) + badgeRadius + clearance,
+    );
+    const candidates: Array<{ x: number; y: number }> = [];
+    if (near) {
+      const radius = Math.max(near.r, 3);
+      const reach = radius + badgeRadius + 8;
+      let base = Math.atan2(c.y - near.y, c.x - near.x);
+      if (Math.hypot(c.x - near.x, c.y - near.y) < 0.5) {
+        base = sun && sun !== near ? Math.atan2(near.y - sun.y, near.x - sun.x) : -Math.PI * 0.75;
+      }
+      for (const reachAdd of [0, 10, 20]) {
+        for (let k = 0; k < 16; k++) {
+          const side = k === 0 ? 0 : k % 2 === 1 ? 1 : -1;
+          const step = Math.ceil(k / 2) * (Math.PI / 8);
+          const a = base + side * step;
+          candidates.push({
+            x: near.x + Math.cos(a) * (reach + reachAdd),
+            y: near.y + Math.sin(a) * (reach + reachAdd),
+          });
+        }
+      }
+    } else {
+      candidates.push({ x: c.x, y: c.y });
+      for (const ring of [separation, separation * 1.6]) {
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2;
+          candidates.push({ x: c.x + Math.cos(a) * ring, y: c.y + Math.sin(a) * ring });
+        }
+      }
+    }
+    const valid = (p: { x: number; y: number }) =>
+      placed.every((q) => Math.hypot(q.x - p.x, q.y - p.y) >= separation) &&
+      bodies.every(
+        (b) => Math.hypot(b.x - p.x, b.y - p.y) >= Math.max(b.r, 3) + badgeRadius + clearance,
+      );
+    const pos = candidates.find(valid) ?? candidates[0];
+    placed.push(pos);
+    out.push({ ...c, x: pos.x, y: pos.y });
+  }
+  return out;
+}

@@ -3,20 +3,29 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   BODY_VISUALS,
+  earthMoonBodyFraction,
+  solarBodyFraction,
   type AtmosphereVisual,
   type BodyVisual,
   type RingVisual,
 } from '../../lib/bodyVisuals';
 import {
+  cloudAlphaRgba,
   luminanceFromRgba,
   normalRgbaFromLuma,
   oceanRoughnessRgba,
 } from '../../lib/planetMaps';
-import type { FrameKind, PresetKind } from '../../lib/scene';
+import type { FrameKind, PresetKind, SizeMode } from '../../lib/scene';
 import { textureVariant, useCompactTextures, useImages } from '../../lib/textures';
 
 const INNER_IDS = ['sun', 'mercury', 'venus', 'earth', 'mars'];
 const FULL_IDS = [...INNER_IDS, 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
+
+/**
+ * Key-light intensity shared by every 3D frame. Three.js uses physical units:
+ * diffuse = albedo × intensity / π, so ~2.9 lands just under full white.
+ */
+export const SUN_KEY_LIGHT = 2.9;
 
 /** Texture set needed for the current frame (and never the whole catalog by default). */
 export function textureIdsForFrame(frame: FrameKind, preset: PresetKind, isolated: boolean): string[] {
@@ -47,6 +56,8 @@ function solarTextureEntries(ids: string[], compact: boolean): TextureEntry[] {
 export interface PlanetDetailMaps {
   normalMap?: THREE.DataTexture;
   roughnessMap?: THREE.DataTexture;
+  /** White clouds keyed by luminance, ready for a transparent layer. */
+  cloudMap?: THREE.DataTexture;
 }
 
 /** Reads a scaled copy of the albedo image as RGBA pixels (equirectangular 2:1). */
@@ -103,6 +114,19 @@ function deriveDetails(
   return out;
 }
 
+/** Cloud layer is derived even in lite mode: its look matters more than its cost. */
+function deriveCloudMap(img: HTMLImageElement, compact: boolean, anisotropy: number): THREE.DataTexture | null {
+  const w = compact ? 256 : 512;
+  const h = w / 2;
+  try {
+    const rgba = readAlbedoPixels(img, w, h);
+    if (!rgba) return null;
+    return uploadDetailMap(cloudAlphaRgba(rgba, w, h), w, h, anisotropy);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Builds Three.js textures from the shared, locally bundled images, plus
  * lightweight normal/roughness detail maps derived from the same pixels.
@@ -137,15 +161,23 @@ export function useSolarTextures(ids: string[], detailed = true): {
 
   const details = useMemo(() => {
     const map: Record<string, PlanetDetailMaps> = {};
-    // Software WebGL (headless CI, GPU-less machines) skips derived maps entirely.
-    if (!detailed) return map;
     for (const id of idsKey ? idsKey.split('|') : []) {
       const v = BODY_VISUALS[id];
       if (!v) continue;
-      if (!(v.relief && v.relief > 0) && id !== 'earth') continue;
-      const img = images[textureVariant(v.texture, compact)];
-      if (!img) continue;
-      map[id] = deriveDetails(id, img, compact, maxAnisotropy);
+      const detail: PlanetDetailMaps = {};
+      if (v.clouds) {
+        const cloudImg = images[textureVariant(v.clouds, compact)];
+        if (cloudImg) {
+          const cloudMap = deriveCloudMap(cloudImg, compact, maxAnisotropy);
+          if (cloudMap) detail.cloudMap = cloudMap;
+        }
+      }
+      // Software WebGL (headless CI, GPU-less machines) skips costly derived maps.
+      if (detailed && ((v.relief && v.relief > 0) || id === 'earth')) {
+        const img = images[textureVariant(v.texture, compact)];
+        if (img) Object.assign(detail, deriveDetails(id, img, compact, maxAnisotropy));
+      }
+      if (detail.cloudMap || detail.normalMap || detail.roughnessMap) map[id] = detail;
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -162,6 +194,7 @@ export function useSolarTextures(ids: string[], detailed = true): {
       Object.values(details).forEach((d) => {
         d.normalMap?.dispose();
         d.roughnessMap?.dispose();
+        d.cloudMap?.dispose();
       });
     },
     [details],
@@ -399,7 +432,7 @@ export interface PlanetBodyProps {
   /** Unit vector from the body toward the Sun, in world space. */
   sunDir: [number, number, number];
   forceFallback?: boolean;
-  /** Software WebGL fallback: Lambert shading, lower tessellation, no atmosphere pass. */
+  /** Software WebGL fallback: Lambert shading and lower tessellation (look kept). */
   lite?: boolean;
 }
 
@@ -415,7 +448,7 @@ export function PlanetBody({
   lite = false,
 }: PlanetBodyProps) {
   const map = forceFallback ? undefined : textures[visual.texture];
-  const clouds = forceFallback || !visual.clouds ? undefined : textures[visual.clouds];
+  const cloudMap = forceFallback ? undefined : detail?.cloudMap;
   const ring = visual.ring;
   const ringMap = forceFallback || !ring ? undefined : textures[ring.texture];
   const spin = spinAngle(visual, timeMs);
@@ -447,25 +480,23 @@ export function PlanetBody({
         )}
       </mesh>
 
-      {clouds && (
+      {cloudMap && (
         <mesh rotation={[0, spin * 1.08 + 0.4, 0]}>
           <sphereGeometry args={[radius * 1.008, lite ? 32 : 64, lite ? 24 : 48]} />
           {lite ? (
             <meshLambertMaterial
-              map={clouds}
-              alphaMap={clouds}
+              map={cloudMap}
               color="#ffffff"
               transparent
-              opacity={0.86}
+              opacity={0.82}
               depthWrite={false}
             />
           ) : (
             <meshStandardMaterial
-              map={clouds}
-              alphaMap={clouds}
+              map={cloudMap}
               color="#ffffff"
               transparent
-              opacity={0.86}
+              opacity={0.82}
               depthWrite={false}
               roughness={1}
               metalness={0}
@@ -474,7 +505,7 @@ export function PlanetBody({
         </mesh>
       )}
 
-      {!lite && visual.atmosphere && map && (
+      {visual.atmosphere && map && (
         <Atmosphere config={visual.atmosphere} radius={radius} sunDir={sunDir} />
       )}
 
@@ -611,21 +642,56 @@ export interface SolarBodyItem {
   position: [number, number, number];
 }
 
+export interface SolarSatelliteItem {
+  id: string;
+  position: [number, number, number];
+  radius: number;
+}
+
 interface SolarProps {
   bodies: SolarBodyItem[];
+  satellites?: SolarSatelliteItem[];
   fitRadius: number;
   sizeFactor: number;
+  sizeMode: SizeMode;
   timeMs: number;
   textures: Record<string, THREE.Texture>;
   details: Record<string, PlanetDetailMaps>;
   lite?: boolean;
 }
 
+/** Small lit sphere for a natural satellite (flat shaded fallback colour). */
+function SatelliteMesh({
+  position,
+  radius,
+  color,
+  lite = false,
+}: {
+  position: [number, number, number];
+  radius: number;
+  color: string;
+  lite?: boolean;
+}) {
+  if (!(radius > 0)) return null;
+  return (
+    <mesh position={position}>
+      <sphereGeometry args={[radius, lite ? 10 : 20, lite ? 8 : 14]} />
+      {lite ? (
+        <meshLambertMaterial color={color} />
+      ) : (
+        <meshStandardMaterial color={color} roughness={0.94} metalness={0} />
+      )}
+    </mesh>
+  );
+}
+
 /** Solar-frame bodies as real lit spheres; the Sun is at the origin. */
 export function SolarBodies({
   bodies,
+  satellites = [],
   fitRadius,
   sizeFactor,
+  sizeMode,
   timeMs,
   textures,
   details,
@@ -635,17 +701,17 @@ export function SolarBodies({
     <>
       {/* The Sun is the only key light; a trace of cool ambient keeps the night
           side from crushing to pure black while the terminator stays crisp. */}
-      <ambientLight intensity={0.22} color="#b8c6d8" />
-      <pointLight position={[0, 0, 0]} intensity={22} decay={0} color="#fff3df" />
+      <ambientLight intensity={0.14} color="#b8c6d8" />
+      <pointLight position={[0, 0, 0]} intensity={SUN_KEY_LIGHT} decay={0} color="#fff3df" />
       <directionalLight
         position={[fitRadius * 4.4, fitRadius * 5.8, fitRadius * 7.6]}
-        intensity={0.16}
+        intensity={0.11}
         color="#c8d6e6"
       />
       {bodies.map((b) => {
         const visual = BODY_VISUALS[b.id];
         if (!visual) return null;
-        const radius = fitRadius * visual.vizRadius * sizeFactor;
+        const radius = fitRadius * solarBodyFraction(b.id, sizeMode) * sizeFactor;
         if (b.id === 'sun') {
           return (
             <SunMesh
@@ -678,6 +744,15 @@ export function SolarBodies({
           />
         );
       })}
+      {satellites.map((sat) => (
+        <SatelliteMesh
+          key={sat.id}
+          position={sat.position}
+          radius={sat.radius}
+          color={BODY_VISUALS[sat.id]?.fallback ?? '#a8a8a2'}
+          lite={lite}
+        />
+      ))}
     </>
   );
 }
@@ -704,15 +779,15 @@ export function EarthMoonBodies({
 }: EarthMoonProps) {
   const earthV = BODY_VISUALS.earth;
   const moonV = BODY_VISUALS.moon;
-  const earthRadius = fitRadius * (earthV.emVizRadius ?? 0.032);
-  const moonRadius = fitRadius * (moonV.emVizRadius ?? 0.0115);
+  const earthRadius = fitRadius * earthMoonBodyFraction('earth');
+  const moonRadius = fitRadius * earthMoonBodyFraction('moon');
   const lx = sunDir[0] * fitRadius * 8;
   const ly = sunDir[1] * fitRadius * 8;
   const lz = sunDir[2] * fitRadius * 8;
   return (
     <>
       <ambientLight intensity={0.11} color="#b8c6d8" />
-      <directionalLight position={[lx, ly, lz]} intensity={2.9} color="#fff3df" />
+      <directionalLight position={[lx, ly, lz]} intensity={SUN_KEY_LIGHT} color="#fff3df" />
       <directionalLight
         position={[fitRadius * 4.4, fitRadius * 5.8, fitRadius * 7.6]}
         intensity={0.11}

@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { CATEGORY_ORDER } from '../lib/catalogMeta';
-import type { FrameKind, PresetKind, ScaleMode, SortMode } from '../lib/scene';
+import type { FrameKind, PresetKind, ScaleMode, SizeMode, SortMode } from '../lib/scene';
+import { bodySystemId, isKnownBodyFilter, isPlanetSystemId } from '../lib/bodySystems';
+import { SATELLITE_BY_ID } from '../lib/satellites';
 import type { MissionCategory } from '../lib/schema';
 
 export type ViewMode = '2d' | '3d';
@@ -16,6 +18,13 @@ export interface AppState {
   frame: FrameKind;
   preset: PresetKind;
   scaleMode: ScaleMode;
+  sizeMode: SizeMode;
+  /** Planetary system selected by clicking a body in the map (null = all). */
+  bodyFilter: string | null;
+  /** Planet/dwarf system currently open in the star-map drill-down (null outside). */
+  systemId: string | null;
+  /** Satellite currently zoomed in; its parent system stays open. */
+  moonId: string | null;
   selectedId: string | null;
   hoverId: string | null;
   category: CategoryFilter;
@@ -40,6 +49,15 @@ export interface AppState {
   setFrame: (frame: FrameKind) => void;
   setPreset: (preset: PresetKind) => void;
   setScaleMode: (mode: ScaleMode) => void;
+  setSizeMode: (mode: SizeMode) => void;
+  setBodyFilter: (bodyId: string | null) => void;
+  focusBody: (bodyId: string) => void;
+  /** Enter a planet's system view from a body click (Earth opens 地月系). */
+  enterSystem: (bodyId: string) => void;
+  /** Zoom to a satellite inside its parent system. */
+  enterMoon: (moonId: string) => void;
+  exitMoon: () => void;
+  exitSystem: () => void;
   selectMission: (id: string | null) => void;
   hoverMission: (id: string | null) => void;
   setCategory: (category: CategoryFilter) => void;
@@ -71,6 +89,10 @@ function readInitialState(): Pick<
   | 'frame'
   | 'preset'
   | 'scaleMode'
+  | 'sizeMode'
+  | 'bodyFilter'
+  | 'systemId'
+  | 'moonId'
   | 'selectedId'
   | 'hoverId'
   | 'category'
@@ -92,6 +114,10 @@ function readInitialState(): Pick<
     frame: 'solar' as FrameKind,
     preset: 'full' as PresetKind,
     scaleMode: 'compressed' as ScaleMode,
+    sizeMode: 'visual' as SizeMode,
+    bodyFilter: null as string | null,
+    systemId: null as string | null,
+    moonId: null as string | null,
     selectedId: null as string | null,
     hoverId: null as string | null,
     category: 'all' as CategoryFilter,
@@ -121,6 +147,29 @@ function readInitialState(): Pick<
   if (preset === 'inner' || preset === 'full') initial.preset = preset;
   const scale = sp.get('scale');
   if (scale === 'compressed' || scale === 'true') initial.scaleMode = scale;
+  const size = sp.get('size');
+  if (size === 'visual' || size === 'real') initial.sizeMode = size;
+  const body = sp.get('body');
+  if (body && isKnownBodyFilter(body)) initial.bodyFilter = bodySystemId(body);
+  const system = sp.get('system');
+  if (system && system !== 'earth' && isPlanetSystemId(system)) {
+    initial.frame = 'solar';
+    initial.systemId = system;
+    if (!initial.bodyFilter) initial.bodyFilter = system;
+  }
+  const moon = sp.get('moon');
+  if (moon && SATELLITE_BY_ID[moon]) {
+    const parent = SATELLITE_BY_ID[moon].parentId;
+    initial.moonId = moon;
+    if (parent === 'earth') {
+      initial.frame = 'earthMoon';
+      initial.systemId = null;
+    } else if (isPlanetSystemId(parent)) {
+      initial.frame = 'solar';
+      initial.systemId = parent;
+    }
+    if (!initial.bodyFilter) initial.bodyFilter = bodySystemId(parent);
+  }
   const sel = sp.get('sel');
   if (sel) initial.selectedId = sel;
   const cat = sp.get('cat');
@@ -149,9 +198,71 @@ export const useAppStore = create<AppState>((set) => ({
 
   setView: (view) =>
     set(view === '2d' ? { view, inspecting: false, inspectRequest: null } : { view }),
-  setFrame: (frame) => set({ frame }),
-  setPreset: (preset) => set({ preset, frame: 'solar' }),
+  setFrame: (frame) => set({ frame, systemId: null, moonId: null }),
+  setPreset: (preset) => set({ preset, frame: 'solar', systemId: null, moonId: null }),
   setScaleMode: (scaleMode) => set({ scaleMode }),
+  setSizeMode: (sizeMode) => set({ sizeMode }),
+  setBodyFilter: (bodyFilter) => set({ bodyFilter: bodyFilter ? bodySystemId(bodyFilter) : null }),
+  focusBody: (bodyId) =>
+    set((s) => {
+      const system = bodySystemId(bodyId);
+      const next = s.bodyFilter === system ? null : system;
+      return next
+        ? { bodyFilter: next, category: 'all', query: '', listOpen: true }
+        : { bodyFilter: null };
+    }),
+  enterSystem: (bodyId) =>
+    set(() => {
+      if (bodyId === 'sun') {
+        return { bodyFilter: 'sun', category: 'all' as CategoryFilter, query: '', listOpen: true };
+      }
+      if (!isPlanetSystemId(bodyId)) return {};
+      const system = bodySystemId(bodyId);
+      const base = {
+        bodyFilter: system,
+        category: 'all' as CategoryFilter,
+        query: '',
+        listOpen: true,
+        moonId: null,
+        inspectRequest: null,
+      };
+      if (system === 'earth') {
+        return { ...base, frame: 'earthMoon' as FrameKind, preset: 'full' as PresetKind, systemId: null };
+      }
+      return { ...base, frame: 'solar' as FrameKind, preset: 'full' as PresetKind, systemId: system };
+    }),
+  enterMoon: (moonId) =>
+    set(() => {
+      const sat = SATELLITE_BY_ID[moonId];
+      if (!sat) return {};
+      const parent = sat.parentId;
+      if (!isPlanetSystemId(parent)) return {};
+      const base = {
+        bodyFilter: bodySystemId(parent),
+        category: 'all' as CategoryFilter,
+        query: '',
+        listOpen: true,
+        moonId,
+        inspectRequest: null,
+      };
+      if (parent === 'earth') {
+        return { ...base, frame: 'earthMoon' as FrameKind, preset: 'full' as PresetKind, systemId: null };
+      }
+      return { ...base, frame: 'solar' as FrameKind, preset: 'full' as PresetKind, systemId: parent };
+    }),
+  exitMoon: () => set({ moonId: null }),
+  exitSystem: () =>
+    set((s) => {
+      const focusedSystem = s.frame === 'earthMoon' ? 'earth' : s.systemId;
+      const clearFilter = !!focusedSystem && s.bodyFilter === focusedSystem;
+      return {
+        systemId: null,
+        moonId: null,
+        frame: 'solar' as FrameKind,
+        bodyFilter: clearFilter ? null : s.bodyFilter,
+        inspectRequest: null,
+      };
+    }),
   selectMission: (selectedId) =>
     set((s) => ({
       selectedId,
@@ -187,6 +298,10 @@ export const useAppStore = create<AppState>((set) => ({
       frame: 'solar',
       preset: 'full',
       scaleMode: 'compressed',
+      sizeMode: 'visual',
+      bodyFilter: null,
+      systemId: null,
+      moonId: null,
       selectedId: null,
       hoverId: null,
       category: 'all',
