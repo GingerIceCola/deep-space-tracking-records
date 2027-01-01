@@ -70,14 +70,19 @@ export function buildSnapshotPlan(catalog: MissionCatalog, nowMs: number): Snaps
   return { nowMs, window, times, bodyQueries, probeQueries };
 }
 
-/** Picks a readable Horizons step so a mission's full path stays around 1.5k points. */
+/**
+ * Picks a readable Horizons step so a mission's full path stays around 1.5k points.
+ * Capped at 7 days: Horizons only emits points on the START_TIME + k*STEP grid, so
+ * the last history point can sit up to one step before "now". validate-data rejects
+ * tracks ending more than 10 days before now, which a 14d step violated for Voyager 1/2.
+ */
 export function autoHistoryStep(days: number): string {
   const raw = Math.max(0.25, days / 1600);
   if (raw <= 0.25) return '6h';
   if (raw <= 1) return '12h';
-  const nice = [1, 2, 3, 5, 7, 10, 14, 20, 30, 45, 60, 90, 120];
+  const nice = [1, 2, 3, 5, 7];
   for (const n of nice) if (n >= raw) return `${n}d`;
-  return `${Math.ceil(raw / 30) * 30}d`;
+  return '7d';
 }
 
 export function historyStepFor(mission: CatalogMission, startMs: number, endMs: number): string {

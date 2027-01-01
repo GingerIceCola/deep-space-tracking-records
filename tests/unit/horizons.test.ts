@@ -137,7 +137,7 @@ describe('query planning', () => {
     expect(plans.every((p) => p.url.includes('CENTER='))).toBe(true);
     expect(new Set(plans.map((p) => p.key)).size).toBe(horizonsCount);
     const v1 = plans.find((p) => p.id === 'voyager-1')!;
-    expect(v1.step).toBe('14d');
+    expect(v1.step).toBe('7d');
     expect(new Date(v1.requestedStartMs).toISOString()).toBe('1977-09-05T00:00:00.000Z');
     expect(new Date(v1.endMs).toISOString()).toBe('2026-12-25T00:00:00.000Z');
     const lro = plans.find((p) => p.id === 'lro')!;
@@ -145,7 +145,8 @@ describe('query planning', () => {
   });
 
   it('autoHistoryStep keeps point counts manageable', () => {
-    expect(autoHistoryStep(18_000)).toBe('14d');
+    expect(autoHistoryStep(18_000)).toBe('7d');
+    expect(autoHistoryStep(50_000)).toBe('7d'); // capped: last grid point stays within the 10-day end guard
     expect(autoHistoryStep(1_000)).toBe('12h');
     expect(autoHistoryStep(10)).toBe('6h');
     expect(autoHistoryStep(6_000)).toBe('5d');

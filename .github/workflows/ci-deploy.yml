@@ -65,12 +65,18 @@ jobs:
 
       # The site is static, so a failed Horizons fetch or validation simply stops this job:
       # the previously deployed version stays online instead of shipping a broken map.
-      - name: Fetch fresh ephemerides and validate
-        run: |
-          npm run data:snapshot
-          npm run data:local
-          npm run data:history
-          npm run data:validate
+      # Each command is its own step so a failure annotation names the failing stage.
+      - name: Fetch snapshot from Horizons
+        run: npm run data:snapshot
+
+      - name: Build planet-centred local tracks
+        run: npm run data:local
+
+      - name: Build history tracks
+        run: npm run data:history
+
+      - name: Validate data
+        run: npm run data:validate
 
       - run: npm test
       - run: npm run build
