@@ -262,11 +262,17 @@ describe('fine planet-centred local tracks', () => {
       expect(Math.hypot(p[0], p[1], p[2])).toBeGreaterThan(1);
     }
 
-    // Far-orbit EMM (> 8 planet radii) keeps square-root radial compression so Mars stays readable.
+    // Far-orbit EMM (apogee > 8 planet radii) keeps square-root radial compression
+    // even at orbital phases where its instantaneous radius dips below 8 R_Mars.
     const emm = layout.probes.find((p) => p.id === 'emm')!;
-    const emmCur = localTrackPositionKm(localTracks.emm!, midWindow);
+    const emmTrack = localTracks.emm!;
+    const emmCur = localTrackPositionKm(emmTrack, midWindow);
     const emmRatio = Math.hypot(...emmCur) / radiusKm;
-    expect(emmRatio).toBeGreaterThan(8);
+    const emmMaxRatio = emmTrack.points.reduce(
+      (max, p) => Math.max(max, Math.hypot(p[1], p[2], p[3]) / radiusKm),
+      0,
+    );
+    expect(emmMaxRatio).toBeGreaterThan(8);
     expect(Math.hypot(...emm.pos3)).toBeCloseTo(Math.sqrt(emmRatio), 5);
   });
 
