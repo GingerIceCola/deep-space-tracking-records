@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 interface PopoverProps {
   label: string;
@@ -29,7 +29,9 @@ export default function Popover({
     if (restoreFocus) buttonRef.current?.focus();
   }, []);
 
-  useEffect(() => {
+  // Layout effect: register the outside-pointer listener in the same commit that paints the
+  // panel, so a pointerdown right after opening can never land before the listener exists.
+  useLayoutEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
